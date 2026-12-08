@@ -15,6 +15,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import adminApi from "@/lib/adminApi";
+import { apiErrorMessage } from "@/lib/api";
+import ReferralPanel from "@/components/admin/ReferralPanel";
+import ReferralsOverview from "@/components/admin/ReferralsOverview";
 import {
   Activity,
   AlertTriangle,
@@ -295,8 +298,8 @@ export default function AdminDashboard() {
       toast.success(
         `User marked as ${newStatus === "active" ? "Verified" : "Unverified"}`,
       );
-    } catch {
-      toast.error("Failed to update status.");
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Failed to update status."));
     } finally {
       setStatusLoading(false);
     }
@@ -309,8 +312,10 @@ export default function AdminDashboard() {
       const res = await adminApi.get(`/auth/users`);
       const data = res.data?.users || res.data || [];
       setUsers(Array.isArray(data) ? data : []);
-    } catch {
-      setFetchError("Could not reach the API server.");
+    } catch (err) {
+      setFetchError(
+        apiErrorMessage(err, "Could not load the users. Please try again."),
+      );
       setUsers([
         {
           id: "1",
@@ -365,8 +370,10 @@ export default function AdminDashboard() {
       window.open("/Mainpage", "_blank");
       // localStorage.setItem("pharmacyName", user.pharmacyName || user.name);
       // router.push("/Mainpage");
-    } catch {
-      toast.error("Impersonation failed. Please try again.");
+    } catch (err) {
+      toast.error(
+        apiErrorMessage(err, "Impersonation failed. Please try again."),
+      );
     } finally {
       setImpersonating(null);
     }
@@ -514,7 +521,7 @@ export default function AdminDashboard() {
       setSelected(null);
       toast.success("User deleted successfully");
     } catch (err) {
-      toast.error("Failed to delete user");
+      toast.error(apiErrorMessage(err, "Failed to delete user"));
     } finally {
       setDeletingUser(false);
       setDeleteUserDialog(null);
@@ -682,6 +689,8 @@ export default function AdminDashboard() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {/* Every referral and every free month given */}
+                <ReferralsOverview />
                 <Button
                   variant="outline"
                   size="sm"
@@ -1326,6 +1335,13 @@ export default function AdminDashboard() {
                   )}
                 </Button>
               </div>
+
+              {/* Free months (next bills $0) and this pharmacy's referrals */}
+              <ReferralPanel
+                key={selected.id}
+                userId={selected.id}
+                pharmacyName={selected.pharmacyName || selected.name}
+              />
 
               {/* Portal Access */}
               <div>

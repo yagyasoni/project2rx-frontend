@@ -14,7 +14,7 @@ import {
 
 import axios from "axios";
 
-import api from "@/lib/api";
+import api, { apiErrorMessage } from "@/lib/api";
 
 import { toast } from "sonner";
 
@@ -129,7 +129,7 @@ const UsersPage = () => {
         ]);
       } catch (err) {
         console.error(err);
-        toast.error("Failed to fetch user details");
+        toast.error(apiErrorMessage(err, "Failed to fetch user details"));
       } finally {
         setLoading(false);
       }
@@ -190,7 +190,7 @@ const UsersPage = () => {
       );
     } catch (error) {
       console.error(error);
-      toast.error("Failed to load subscription");
+      toast.error(apiErrorMessage(error, "Failed to load subscription"));
     } finally {
       setSubLoading(false);
     }
@@ -321,7 +321,7 @@ const UsersPage = () => {
       await fetchSubscription();
     } catch (error) {
       console.error(error);
-      toast.error("Failed to cancel subscription");
+      toast.error(apiErrorMessage(error, "Failed to cancel subscription"));
     }
   };
 
@@ -642,6 +642,17 @@ const UsersPage = () => {
                             at the end of the current billing period.
                           </p>
                         )}
+
+                      {/* Free months (earned from a referral, or given by
+                          AuditProRx): how many coming bills are $0 */}
+                      {Number(subscription.free_bills_left) > 0 && (
+                        <p className="text-xs text-green-600 mt-4 pt-4 border-t border-border">
+                          {Number(subscription.free_bills_left) === 1
+                            ? "Your next bill is $0 (1 free month)."
+                            : `Your next ${subscription.free_bills_left} bills are $0 (${subscription.free_bills_left} free months).`}{" "}
+                          Normal billing starts again after that.
+                        </p>
+                      )}
                     </div>
 
                     {/* ================================= */}

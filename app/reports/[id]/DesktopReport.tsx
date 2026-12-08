@@ -5,6 +5,7 @@ import { lockGuardProps } from "@/lib/lockGuard";
 import { createPortal } from "react-dom";
 import {
   fetchReportRows,
+  reportLoadMessage,
   type InventoryRow,
 } from "./reportData";
 import AppSidebar from "@/components/Sidebar";
@@ -71,8 +72,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import CommunityLinkPageCopy from "@/components/communityLink";
-import api from "@/lib/api";
+import api, { apiErrorMessage } from "@/lib/api";
 import { authFetch } from "@/lib/authFetch";
+import { toast } from "sonner";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1009,6 +1011,8 @@ export default function DesktopReport() {
       } catch (e) {
         console.error(e);
         setInventoryData([]);
+        const why = reportLoadMessage(e);
+        if (why) toast.error(why);
       } finally {
         if (pi) clearInterval(pi);
         setLoadingProgress(100);
@@ -1852,8 +1856,11 @@ export default function DesktopReport() {
         setOpenReport(null);
         setGroupView("reports");
       }
-    } catch {
-      // best-effort; leave the list as-is on failure
+    } catch (err) {
+      // The list is left as it is; say why the report was not deleted.
+      toast.error(
+        apiErrorMessage(err, "Could not delete the report. Please try again."),
+      );
     } finally {
       setDeletingReport(null);
     }
@@ -2317,7 +2324,7 @@ export default function DesktopReport() {
                   <Input
                     placeholder="Search drug name or NDC..."
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
                     className="pl-9 h-8 text-sm border-slate-300"
                   />
                   {searchQuery && (
@@ -2326,6 +2333,7 @@ export default function DesktopReport() {
                       onClick={() => {
                         setSearchQuery("");
                         setDrugNameFilter(null);
+                        setCurrentPage(1);
                       }}
                     >
                       <X className="h-3.5 w-3.5 text-slate-400" />
@@ -2672,7 +2680,7 @@ export default function DesktopReport() {
                         <div className="flex items-center gap-2">
                           {activeTagFilters.length > 0 && (
                             <button
-                              onClick={() => setActiveTagFilters([])}
+                              onClick={() => { setActiveTagFilters([]); setCurrentPage(1); }}
                               className="text-[11px] font-semibold text-slate-400 hover:text-red-500"
                             >
                               Clear
@@ -2723,13 +2731,14 @@ export default function DesktopReport() {
                                 <input
                                   type="checkbox"
                                   checked={isFilterActive}
-                                  onChange={() =>
+                                  onChange={() => {
                                     setActiveTagFilters((prev) =>
                                       prev.includes(tag.id)
                                         ? prev.filter((x) => x !== tag.id)
                                         : [...prev, tag.id],
-                                    )
-                                  }
+                                    );
+                                    setCurrentPage(1);
+                                  }}
                                   className="h-4 w-4 rounded border-slate-300 shrink-0 cursor-pointer"
                                   style={{ accentColor: tag.color }}
                                 />
@@ -2864,13 +2873,13 @@ export default function DesktopReport() {
                   type="number"
                   placeholder="Min Amount"
                   value={amountValue}
-                  onChange={(e) => setAmountValue(Number(e.target.value) || "")}
+                  onChange={(e) => { setAmountValue(Number(e.target.value) || ""); setCurrentPage(1); }}
                   className="w-[140px] h-8 text-xs border-slate-300"
                 />
 
                 <Select
                   value={String(rowsPerPage)}
-                  onValueChange={(v) => setRowsPerPage(Number(v))}
+                  onValueChange={(v) => { setRowsPerPage(Number(v)); setCurrentPage(1); }}
                 >
                   <SelectTrigger className="w-[100px] h-8 text-xs border-slate-300">
                     <SelectValue />
@@ -3559,6 +3568,7 @@ export default function DesktopReport() {
                                         prev === base ? null : base,
                                       );
                                       setSearchQuery(base);
+                                      setCurrentPage(1);
                                     }}
                                     className="p-0.5 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50"
                                   >
