@@ -16,6 +16,7 @@ import {
   UserCheck,
   CheckCircle2,
   Check,
+  Gift,
 } from "lucide-react";
 import {
   Tooltip,
@@ -27,6 +28,7 @@ import UsersPage from "@/components/settings/UsersPage";
 import SuppliersPage from "@/components/settings/Supplierspage";
 import PMSPage from "@/components/settings/Pmspage";
 import Agreements from "@/components/settings/Agreements";
+import ReferralPage from "@/components/settings/ReferralPage";
 import ProtectedRoute from "@/components/ProtectedRoute";
 
 const navItems = [
@@ -34,6 +36,7 @@ const navItems = [
   { id: 2, title: "PMS", icon: SquareStack },
   { id: 3, title: "User", icon: User },
   { id: 5, title: "Agreements", icon: UserPen },
+  { id: 6, title: "Refer & Earn", icon: Gift },
 ];
 
 const SettingsLayout = () => {
@@ -134,6 +137,8 @@ const SettingsLayout = () => {
               {active === "User" && "Manage accounts & permissions"}
               {active === "Pharmacy" && "Email & address configuration"}
               {active === "Agreements" && "View & download agreements"}
+              {active === "Refer & Earn" &&
+                "Refer a pharmacy, you both get a month free"}
             </p>
           </div>
 
@@ -142,6 +147,7 @@ const SettingsLayout = () => {
             {active === "PMS" && <PMSPage />}
             {active === "User" && <UsersPage />}
             {active === "Agreements" && <Agreements />}
+            {active === "Refer & Earn" && <ReferralPage />}
           </main>
         </div>
       </div>

@@ -76,6 +76,13 @@ export default function BatchRxDashboard() {
     } catch {
       /* ignore */
     }
+    // The code from a referral link has done its job now (it is kept until
+    // here so that leaving the payment page does not lose it).
+    try {
+      localStorage.removeItem("referralCode");
+    } catch {
+      /* ignore */
+    }
     const sessionId = searchParams.get("session_id") || undefined;
     trackEvent({
       event: "purchase",

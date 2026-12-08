@@ -70,6 +70,21 @@ const AuthPageInner = () => {
   const isPrefilled = searchParams.get("prefill") === "true";
 
   const modeParam = searchParams.get("mode");
+
+  // A referral link looks like …/auth?mode=signup&ref=REF-7KQ2M9. The code is
+  // kept so the plan screen can show it in its "Have a code?" box after
+  // sign-up (email or Google). It is cleared once a payment has gone through.
+  const refParam = searchParams.get("ref");
+  useEffect(() => {
+    const code = (refParam || "").trim().toUpperCase();
+    if (!/^[A-Z0-9-]{4,24}$/.test(code)) return;
+    try {
+      localStorage.setItem("referralCode", code);
+    } catch {
+      /* ignore */
+    }
+  }, [refParam]);
+
   const [isLogin, setIsLogin] = useState(modeParam !== "signup");
   const [showPassword, setShowPassword] = useState(isPrefilled); // show password if prefilled so admin can see it
   const [email, setEmail] = useState(prefillEmail);

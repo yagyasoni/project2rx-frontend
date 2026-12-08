@@ -642,6 +642,17 @@ const UsersPage = () => {
                             at the end of the current billing period.
                           </p>
                         )}
+
+                      {/* Free months (earned from a referral, or given by
+                          AuditProRx): how many coming bills are $0 */}
+                      {Number(subscription.free_bills_left) > 0 && (
+                        <p className="text-xs text-green-600 mt-4 pt-4 border-t border-border">
+                          {Number(subscription.free_bills_left) === 1
+                            ? "Your next bill is $0 (1 free month)."
+                            : `Your next ${subscription.free_bills_left} bills are $0 (${subscription.free_bills_left} free months).`}{" "}
+                          Normal billing starts again after that.
+                        </p>
+                      )}
                     </div>
 
                     {/* ================================= */}

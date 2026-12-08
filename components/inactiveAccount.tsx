@@ -327,6 +327,47 @@ export default function InactiveAccount({ onGateChange }: Props) {
     }
   }, [status, paymentStatus]);
 
+  // A referral code from a referral link (…/auth?mode=signup&ref=…) is kept
+  // in localStorage by the sign-up page. A pharmacy that has never subscribed
+  // gets it typed into the "Have a code?" box and checked, so it sees
+  // "your first month is free" without doing anything. It can still clear the
+  // box or type another code. The note stays until a payment has gone
+  // through (see Mainpage): a pharmacy that leaves the Stripe payment page and
+  // comes back finds the code in the box again.
+  const linkCodeUsedRef = useRef(false);
+  useEffect(() => {
+    if (linkCodeUsedRef.current) return;
+    if (status !== "active" || paymentStatus !== "no_subscription") return;
+    let linkCode: string | null = null;
+    try {
+      linkCode = localStorage.getItem("referralCode");
+    } catch {
+      /* ignore */
+    }
+    if (!linkCode) return;
+    linkCodeUsedRef.current = true;
+    const fromLink = linkCode;
+    setCouponCode(fromLink);
+    applyCode(fromLink, { quiet: true }).then((result) => {
+      // Accepted, or it could not be checked right now: leave it in the box.
+      if (!result || result.valid) return;
+      // The server says this pharmacy cannot use the link's code (it is its
+      // own code, or it has subscribed before, ...). Left in the box it
+      // would stop the checkout, so it is taken out again and forgotten.
+      setCouponCode((current) => (current === fromLink ? "" : current));
+      setCodeStatus({
+        valid: false,
+        message: `The code from your referral link was not applied. ${result.message}`,
+      });
+      try {
+        localStorage.removeItem("referralCode");
+      } catch {
+        /* ignore */
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, paymentStatus]);
+
   // =========================================
   // PLAN SELECT (single-select)
   // =========================================
@@ -336,13 +377,23 @@ export default function InactiveAccount({ onGateChange }: Props) {
   };
 
   // =========================================
-  // APPLY TRIAL CODE (live validation)
+  // APPLY CODE: trial code or referral code (live validation)
   // =========================================
 
-  const applyCode = async () => {
-    if (!couponCode.trim()) {
+  // Checks the code in the box: a trial code or another pharmacy's referral
+  // code (the server tells which). "given" is used when the code comes from a
+  // referral link; "quiet" then shows the result under the box only, with no
+  // pop-up message.
+  // Returns what the server said ({ valid, message }), or null when the code
+  // could not be checked.
+  const applyCode = async (
+    given?: string,
+    opts?: { quiet?: boolean },
+  ): Promise<{ valid: boolean; message: string } | null> => {
+    const code = (typeof given === "string" ? given : couponCode).trim();
+    if (!code) {
       setCodeStatus(null);
-      return;
+      return null;
     }
 
     try {
@@ -351,20 +402,23 @@ export default function InactiveAccount({ onGateChange }: Props) {
 
       const res = await api.post(`/pay/validate-trial-code`, {
         userId,
-        code: couponCode,
+        code,
       });
 
-      if (res.data.valid) {
-        setCodeStatus({ valid: true, message: res.data.message });
-        toast.success(res.data.message);
-      } else {
-        setCodeStatus({ valid: false, message: res.data.reason });
-        toast.error(res.data.reason);
+      const result: { valid: boolean; message: string } = res.data.valid
+        ? { valid: true, message: res.data.message }
+        : { valid: false, message: res.data.reason };
+      setCodeStatus(result);
+      if (!opts?.quiet) {
+        if (result.valid) toast.success(result.message);
+        else toast.error(result.message);
       }
+      return result;
     } catch (err: any) {
       const msg = err?.response?.data?.error || "Could not validate code";
       setCodeStatus({ valid: false, message: msg });
-      toast.error(msg);
+      if (!opts?.quiet) toast.error(msg);
+      return null;
     } finally {
       setCheckingCode(false);
     }
@@ -388,18 +442,28 @@ export default function InactiveAccount({ onGateChange }: Props) {
         userId,
         email,
         plan: selectedPlan, // single string — matches new backend
-        trialCode: couponCode || null, // grants the trial if valid
+        // The one code box: a trial code (free trial) or a referral code
+        // (first month free). The server works out which it is.
+        trialCode: couponCode.trim() || null,
         ...getMetaCookies(), // Meta CAPI match keys, sent by the webhook
         // GA4: lets the server-side "begin_checkout" event join this browser's
         // session (the browser no longer sends that event itself).
         ga4ClientId: getGA4ClientId(),
       });
 
+      // The referral code from a link is kept here on purpose: the payment
+      // page can still be left without paying.
       try {
         localStorage.removeItem("selectedPlan");
       } catch {
         /* ignore */
       }
+
+      // "trial" or "referral", from the server. With a referral code the
+      // first month is free, but it is not a trial. (An older server sends
+      // nothing: any code is then a trial code, as before.)
+      const codeType: string | null =
+        res.data.code_type ?? (couponCode.trim() ? "trial" : null);
 
       const planPrice = Number(
         plans.find((p) => p.id === selectedPlan)?.price.replace(/[^0-9.]/g, "") ?? 0,
@@ -407,7 +471,11 @@ export default function InactiveAccount({ onGateChange }: Props) {
       try {
         localStorage.setItem(
           "pendingCheckout",
-          JSON.stringify({ plan: selectedPlan, value: planPrice, trial: !!couponCode }),
+          JSON.stringify({
+            plan: selectedPlan,
+            value: codeType === "referral" ? 0 : planPrice,
+            trial: codeType === "trial",
+          }),
         );
       } catch {
         /* ignore */
@@ -885,7 +953,7 @@ export default function InactiveAccount({ onGateChange }: Props) {
                     />
                     <Button
                       type="button"
-                      onClick={applyCode}
+                      onClick={() => applyCode()}
                       disabled={checkingCode || !couponCode.trim()}
                       className="h-10 rounded-lg text-sm font-semibold px-4"
                       style={{

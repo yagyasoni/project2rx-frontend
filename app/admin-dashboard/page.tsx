@@ -16,6 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import adminApi from "@/lib/adminApi";
 import { apiErrorMessage } from "@/lib/api";
+import ReferralPanel from "@/components/admin/ReferralPanel";
+import ReferralsOverview from "@/components/admin/ReferralsOverview";
 import {
   Activity,
   AlertTriangle,
@@ -687,6 +689,8 @@ export default function AdminDashboard() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {/* Every referral and every free month given */}
+                <ReferralsOverview />
                 <Button
                   variant="outline"
                   size="sm"
@@ -1331,6 +1335,13 @@ export default function AdminDashboard() {
                   )}
                 </Button>
               </div>
+
+              {/* Free months (next bills $0) and this pharmacy's referrals */}
+              <ReferralPanel
+                key={selected.id}
+                userId={selected.id}
+                pharmacyName={selected.pharmacyName || selected.name}
+              />
 
               {/* Portal Access */}
               <div>
