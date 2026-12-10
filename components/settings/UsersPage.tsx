@@ -35,6 +35,19 @@ const PLAN_LABELS: Record<string, string> = {
   full_access: "Full Access",
 };
 
+// Access the admin can switch on for a pharmacy, in the order it is shown.
+const ADMIN_PLAN_NAMES: Record<string, string> = {
+  base: "Base",
+  professional: "Professional",
+  full_access: "Full Access",
+};
+const ADMIN_ACCESS_ITEMS: { key: string; label: string }[] = [
+  { key: "inventory_reports_access", label: "Inventory Reports" },
+  { key: "inventory_view_access", label: "Inventory View" },
+  { key: "drug_lookup_access", label: "Drug Lookup" },
+  { key: "leads_access", label: "Leads" },
+];
+
 const AVAILABLE_PLANS = [
   {
     key: "base",
@@ -641,6 +654,45 @@ const UsersPage = () => {
                             </strong>{" "}
                             at the end of the current billing period.
                           </p>
+                        )}
+
+                      {/* Access given by the admin: which plan and which
+                          parts. Shown only while it is switched on; when the
+                          admin turns it off this goes away and the card shows
+                          the paid plan alone. */}
+                      {subscription.admin_override &&
+                        subscription.admin_access && (
+                          <div className="mt-4 pt-4 border-t border-border">
+                            <p className="text-xs font-semibold text-purple-600">
+                              Admin access granted
+                              {ADMIN_PLAN_NAMES[subscription.admin_access.plan]
+                                ? `: ${ADMIN_PLAN_NAMES[subscription.admin_access.plan]}`
+                                : ""}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                              {ADMIN_ACCESS_ITEMS.filter(
+                                (item) => subscription.admin_access[item.key],
+                              ).map((item) => (
+                                <span
+                                  key={item.key}
+                                  className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-600"
+                                >
+                                  {item.label}
+                                </span>
+                              ))}
+                            </div>
+                            {subscription.paid_plan && (
+                              <p className="text-xs text-muted-foreground mt-2">
+                                Your paid plan is{" "}
+                                <strong>
+                                  {PLAN_LABELS[subscription.paid_plan] ||
+                                    subscription.paid_plan}
+                                </strong>
+                                . The access above was added by the admin on
+                                top of it.
+                              </p>
+                            )}
+                          </div>
                         )}
 
                       {/* Free months (earned from a referral, or given by
