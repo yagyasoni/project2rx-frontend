@@ -606,6 +606,25 @@ export default function AdminDashboard() {
         ? "base"
         : "none";
 
+  // What is saved for this pharmacy right now (not the unsaved pick above):
+  //   savedTier : the access its switches add up to
+  //   paidTier  : the plan it pays for in Stripe, when it has one running
+  const savedTier = subscription?.full_access
+    ? "full_access"
+    : subscription?.inventory_view_access
+      ? "professional"
+      : subscription?.inventory_reports_access
+        ? "base"
+        : "none";
+  const paidTier =
+    subscription?.stripe_subscription_id &&
+    ["active", "trialing"].includes(subscription?.status) &&
+    ACCESS_TIERS.some((tier) => tier.id === subscription?.subscription_type)
+      ? (subscription.subscription_type as string)
+      : null;
+  const tierLabel = (id: string | null) =>
+    ACCESS_TIERS.find((tier) => tier.id === id);
+
   const selectTier = (tier: string) => {
     // Tapping the already-selected tier clears the grant
     if (tier === currentTier) {
@@ -650,18 +669,38 @@ export default function AdminDashboard() {
     if (!selected?.id) return;
     setSavingAccess(true);
     try {
-      await adminApi.post(`/pay/admin/grant-access`, {
+      const res = await adminApi.post(`/pay/admin/grant-access`, {
         userId: selected?.id,
         ...accessControls,
       });
 
-      toast.success("Access updated");
+      // The server answers with what it really saved. A pharmacy that is
+      // paying keeps the access of its own plan, so that can be more than
+      // what was picked here (an older server sends nothing: what was picked
+      // is shown, as before).
+      const saved = res.data?.access || accessControls;
+      const keptPaidPlan =
+        !!res.data?.paid_plan &&
+        Object.keys(saved).some(
+          (key) =>
+            saved[key as keyof typeof accessControls] !==
+            accessControls[key as keyof typeof accessControls],
+        );
+
+      toast.success(
+        keptPaidPlan
+          ? "Access updated. This pharmacy keeps the plan it pays for."
+          : "Access updated",
+      );
 
       // handleSelectUser(selected!); // refresh details
+      setAccessControls(saved);
       setSubscription((prev: any) => ({
         ...prev,
-        ...accessControls,
-        admin_override: true,
+        ...saved,
+        admin_override: res.data?.admin_override ?? true,
+        subscription_type:
+          res.data?.subscription_type ?? prev?.subscription_type,
         status: "active",
       }));
 
@@ -1255,8 +1294,28 @@ export default function AdminDashboard() {
                 </h3>
                 <p className="text-[11px] text-muted-foreground mb-3">
                   Grant a subscription tier without payment. Tap a tier to
-                  select, tap it again to remove access.
+                  select, tap it again to remove access. A pharmacy that is
+                  paying goes back to its paid plan.
                 </p>
+
+                {/* What is saved now: the plan the pharmacy pays for, and
+                    the access the admin has given (only while it is on) */}
+                {(paidTier ||
+                  (subscription?.admin_override && savedTier !== "none")) && (
+                  <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                    {paidTier && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-foreground">
+                        Paid plan: {tierLabel(paidTier)?.name} (
+                        {tierLabel(paidTier)?.price}/mo)
+                      </span>
+                    )}
+                    {subscription?.admin_override && savedTier !== "none" && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-600">
+                        Admin access granted: {tierLabel(savedTier)?.name}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 <div className="space-y-2.5">
                   {ACCESS_TIERS.map((tier) => {
