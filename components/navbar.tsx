@@ -15,7 +15,12 @@ const navLinks = [
   { label: "Reimbursement Leads", href: "/#leads" },
   { label: "Pricing", href: "/#pricing" },
   { label: "Support", href: "/#support" },
+  { label: "Community", href: "https://forum.auditprorx.com", external: true },
 ];
+
+// The forum is its own site, so it opens in a new tab like Log In.
+// The desktop row only has room for it from 1366px; the footer always has it.
+const newTab = { target: "_blank", rel: "noopener" };
 
 const Logo = () => (
   <div className="flex items-center">
@@ -69,8 +74,9 @@ export default function Navbar() {
             <a
               key={l.label}
               href={l.href}
+              {...(l.external && newTab)}
               onClick={(e) => handleSectionClick(e, l.href)}
-              className="group relative cursor-pointer whitespace-nowrap rounded-md px-1.5 py-1.5 text-white/70 transition-all duration-200 hover:bg-white/10 hover:text-white hover:shadow-[0_0_0_1px_rgba(255,255,255,0.08)] lg:px-2.5 xl:px-3"
+              className={`group relative cursor-pointer whitespace-nowrap rounded-md px-1.5 py-1.5 text-white/70 transition-all duration-200 hover:bg-white/10 hover:text-white hover:shadow-[0_0_0_1px_rgba(255,255,255,0.08)] lg:px-2.5 xl:px-3 ${l.external ? "hidden min-[1366px]:block" : ""}`}
             >
               {l.label}
               <span className="pointer-events-none absolute inset-x-3 -bottom-0.5 h-px origin-left scale-x-0 bg-gradient-to-r from-white/60 to-white/0 transition-transform duration-300 group-hover:scale-x-100" />
@@ -117,6 +123,7 @@ export default function Navbar() {
               <a
                 key={l.label}
                 href={l.href}
+                {...(l.external && newTab)}
                 onClick={(e) => {
                   setIsMobileMenuOpen(false);
                   handleSectionClick(e, l.href);
