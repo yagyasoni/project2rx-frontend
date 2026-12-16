@@ -242,11 +242,14 @@ const footerSections = [
   },
   {
     title: "Support",
-    links: linksUnder("/support", [
-      "Documentation",
-      "Help Center",
-      "Remote Assistance",
-    ]),
+    links: [
+      ...linksUnder("/support", [
+        "Documentation",
+        "Help Center",
+        "Remote Assistance",
+      ]),
+      { label: "Community Forum", href: "https://forum.auditprorx.com" },
+    ],
   },
 ];
 
@@ -336,6 +339,11 @@ export default function Footer() {
                 <li key={label}>
                   <a
                     href={href}
+                    // The forum is its own site, so it opens in a new tab.
+                    {...(href.startsWith("https://") && {
+                      target: "_blank",
+                      rel: "noopener",
+                    })}
                     onClick={(e) => handleSectionClick(e, href)}
                     className="text-foreground/80 hover:text-foreground transition-colors animate-fadeInUp"
                   >
