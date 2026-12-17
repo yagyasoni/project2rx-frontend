@@ -1,7 +1,7 @@
 "use client";
 
 import axios from "axios";
-import { getGA4ClientId } from "@/lib/gtm";
+import { getGA4ClientId, getMetaCookies } from "@/lib/gtm";
 
 // =========================================
 // CREATE CHECKOUT SESSION
@@ -30,6 +30,7 @@ export const createCheckoutSession = async ({
       plan,
       referralCode: referralCode || null,
       ga4ClientId: getGA4ClientId(),
+      ...getMetaCookies(),
     },
     token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
   );
