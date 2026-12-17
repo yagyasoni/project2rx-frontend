@@ -80,6 +80,18 @@ export default function LayoutClient({
     setRole(storedRole);
   }, []);
 
+  // Strip UTM parameters from the URL after GTM/GA4 have captured them.
+  // Prevents bookmarked or shared links from creating new "Paid Social"
+  // sessions in GA4 on every revisit.
+  useEffect(() => {
+    if (!window.location.search.includes("utm_")) return;
+    const url = new URL(window.location.href);
+    ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"].forEach(
+      (p) => url.searchParams.delete(p),
+    );
+    window.history.replaceState({}, "", url.toString());
+  }, []);
+
   // Beta banner disabled — see note above appRoutes. Inner JSX comments were
   // changed to `//` so they don't terminate this block comment early.
   /*
