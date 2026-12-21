@@ -95,7 +95,14 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  // icons are auto-detected from app/icon.tsx and app/apple-icon.tsx (Next.js convention)
+  // Served by app/brand/[asset]/route.ts, which swaps in the seasonal icons.
+  icons: {
+    icon: [
+      { url: "/brand/favicon.ico", sizes: "any" },
+      { url: "/brand/icon.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [{ url: "/brand/apple-icon.png" }],
+  },
   manifest: "/manifest.webmanifest",
   verification: {
     // Add the value from Google Search Console once verified.

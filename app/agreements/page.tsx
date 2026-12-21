@@ -172,7 +172,7 @@ const Navbar = ({
       <div className="flex items-center gap-2.5 shrink-0">
         <div className="h-9 w-9 rounded-xl bg-slate-900 flex items-center justify-center shadow-sm overflow-hidden">
           <img
-            src="/l.png"
+            src="/brand/l.png"
             alt="AuditProRx"
             className="h-9 w-9 object-contain scale-125"
           />

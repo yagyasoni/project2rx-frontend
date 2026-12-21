@@ -27,7 +27,7 @@ const Logo = () => (
     <div className="relative h-30 w-40 shrink-0">
       <a href="/">
         <Image
-          src="/l1.png"
+          src="/brand/l1.png"
           alt="AuditProRx"
           fill
           priority

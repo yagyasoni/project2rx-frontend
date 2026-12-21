@@ -37,7 +37,7 @@ export default function MaintenancePage() {
       <div className="w-full max-w-lg text-center">
         <div className="relative mx-auto h-40 w-72">
           <Image
-            src="/l1.png"
+            src="/brand/l1.png"
             alt="AuditProRx"
             fill
             priority
