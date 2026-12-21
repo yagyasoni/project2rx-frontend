@@ -30,7 +30,6 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
-import l from "@/public/l.png";
 import Feedback from "@/components/Feedback";
 
 interface SidebarProps {
@@ -378,8 +377,10 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen }: SidebarProps) {
           <Link href="/Mainpage" className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-gray-200 bg-white overflow-hidden shadow-sm">
               <Image
-                src={l}
+                src="/brand/l.png"
                 alt="AuditProRx"
+                width={36}
+                height={36}
                 className="object-cover h-full w-full"
                 priority
               />
@@ -392,7 +393,7 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen }: SidebarProps) {
         ) : (
           <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl border border-gray-200 bg-white overflow-hidden shadow-sm">
             <Image
-              src={l}
+              src="/brand/l.png"
               alt="AuditProRx"
               width={36}
               height={36}

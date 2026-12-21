@@ -2,7 +2,6 @@
 
 import React from "react";
 import Image from "next/image";
-import l from "@/public/l.png";
 
 type LoaderVariant = "overlay" | "card" | "inline";
 
@@ -37,9 +36,10 @@ function LogoSpinner({ size = "lg" }: { size?: "lg" | "sm" }) {
     <div className="relative">
       <div className={`${tile} relative overflow-hidden rounded-xl bg-black`}>
         <Image
-          src={l}
+          src="/brand/l.png"
           alt="AuditProRx"
           fill
+          sizes="44px"
           priority
           className="object-cover"
         />
