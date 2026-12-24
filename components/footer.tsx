@@ -175,6 +175,8 @@
 import { Facebook, Instagram, Linkedin } from "lucide-react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
+import { useChristmasSeason } from "@/hooks/use-christmas-season";
+import ChristmasSnow from "@/components/ChristmasSnow";
 import "../app/landing.css";
 
 const XLogo = ({ className }: { className?: string }) => (
@@ -188,8 +190,8 @@ const XLogo = ({ className }: { className?: string }) => (
   </svg>
 );
 
-const Logo = () => (
-  <div className="flex items-center">
+const Logo = ({ christmas = false }: { christmas?: boolean }) => (
+  <div className="relative flex items-center">
     <div className="relative h-36 w-52 shrink-0">
       <a href="/">
         <Image
@@ -202,6 +204,7 @@ const Logo = () => (
         />
       </a>
     </div>
+    {christmas && <ChristmasSnow variant="footer" />}
   </div>
 );
 
@@ -256,6 +259,7 @@ const footerSections = [
 export default function Footer() {
   const router = useRouter();
   const pathname = usePathname();
+  const isChristmas = useChristmasSeason();
 
   const handleSectionClick = (e: React.MouseEvent, href: string) => {
     const match = href.match(/^\/?#(.+)$/);
@@ -278,7 +282,7 @@ export default function Footer() {
     <footer className="py-14">
       <div className="mx-auto grid max-w-[1280px] grid-cols-2 gap-8 px-4 sm:gap-10 sm:px-7 md:grid-cols-6">
         <div className="col-span-2">
-          <Logo />
+          <Logo christmas={isChristmas} />
 
           <p className="mt-4 max-w-xs text-sm text-muted-foreground">
             The enterprise pharmacy operations platform trusted by pharmacy
