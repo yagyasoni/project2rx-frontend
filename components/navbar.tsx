@@ -5,6 +5,8 @@ import { Menu, X } from "lucide-react";
 import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
 import { BOOKING_URL } from "@/components/marketing/marketing-ui";
+import { useChristmasSeason } from "@/hooks/use-christmas-season";
+import ChristmasSnow from "@/components/ChristmasSnow";
 import "../app/landing.css";
 
 const navLinks = [
@@ -22,9 +24,11 @@ const navLinks = [
 // The desktop row only has room for it from 1366px; the footer always has it.
 const newTab = { target: "_blank", rel: "noopener" };
 
-const Logo = () => (
-  <div className="flex items-center">
-    <div className="relative h-30 w-40 shrink-0">
+const Logo = ({ christmas = false }: { christmas?: boolean }) => (
+  <div className="relative flex items-center">
+    <div
+      className={`relative h-30 w-40 shrink-0 ${christmas ? "xmas-jingle" : ""}`}
+    >
       <a href="/">
         <Image
           src="/brand/l1.png"
@@ -36,6 +40,7 @@ const Logo = () => (
         />
       </a>
     </div>
+    {christmas && <ChristmasSnow />}
   </div>
 );
 
@@ -43,6 +48,7 @@ export default function Navbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
+  const isChristmas = useChristmasSeason();
 
   const handleSectionClick = (e: React.MouseEvent, href: string) => {
     const match = href.match(/^\/?#(.+)$/);
@@ -68,7 +74,7 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-50 border-b border-border/60 bg-background/80 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-9xl items-center justify-between px-4 sm:pl-0 sm:px-7">
-        <Logo />
+        <Logo christmas={isChristmas} />
         <nav className="hidden items-center gap-0.5 text-[11px] font-medium text-foreground md:flex lg:gap-2 lg:text-xs xl:gap-3 xl:text-sm">
           {navLinks.map((l) => (
             <a
