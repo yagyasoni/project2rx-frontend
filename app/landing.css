@@ -240,3 +240,74 @@
     opacity: 1;
   }
 }
+
+/* ── Christmas (shown only during the window in lib/seasonal-brand.ts) ── */
+
+/* Snow falling over the navbar and footer logos: components/ChristmasSnow.tsx.
+   The box covers the logo artwork for the full height of the navbar. */
+.xmas-snow {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  width: 88px;
+  height: 64px;
+  transform: translateY(-50%);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The footer logo is larger and has no navbar edge to stop at. */
+.xmas-snow--footer {
+  left: 28px;
+  height: 92px;
+  --xmas-fall: 98px;
+}
+
+.xmas-flake {
+  position: absolute;
+  top: -4px;
+  border-radius: 9999px;
+  background: #fff;
+  opacity: 0;
+  animation: xmas-snowfall linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes xmas-snowfall {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  15%, 75% {
+    opacity: var(--xmas-opacity, 0.8);
+  }
+  100% {
+    transform: translate3d(var(--xmas-drift, 0px), var(--xmas-fall, 70px), 0);
+    opacity: 0;
+  }
+}
+
+/* Navbar logo: the Santa hat gives a short jingle every few seconds. */
+.xmas-jingle {
+  transform-origin: 37.5% 75%;
+  animation: xmas-jingle 6s ease-in-out infinite;
+}
+
+@keyframes xmas-jingle {
+  0%, 80%, 100% { transform: rotate(0deg); }
+  83% { transform: rotate(-6deg); }
+  86% { transform: rotate(5deg); }
+  89% { transform: rotate(-3deg); }
+  92% { transform: rotate(2deg); }
+  95% { transform: rotate(-1deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-snow {
+    display: none;
+  }
+
+  .xmas-jingle {
+    animation: none;
+  }
+}
