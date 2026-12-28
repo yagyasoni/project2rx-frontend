@@ -84,7 +84,7 @@ const faqs = [
   },
   {
     q: "Is there a free trial?",
-    a: "Yes. Every plan includes a 14-day free trial, activated with a coupon code. Contact our team at support@auditprorx.com and we will set you up.",
+    a: "Yes. Every plan starts with a 14-day free trial, applied automatically at checkout the first time you subscribe. No code is needed. You can also create a free account first and try the platform before choosing a plan.",
   },
   {
     q: "How does the PBM lookup work?",

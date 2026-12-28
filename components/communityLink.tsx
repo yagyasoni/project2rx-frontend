@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { ArrowUpDown } from "lucide-react";
-import api from "@/lib/api";
+import api, { openUpgrade, upgradeRefusal } from "@/lib/api";
 
 type CommunityRow = {
   bin: string;
@@ -32,6 +32,9 @@ export default function CommunityLinkPageCopy({
 }: Props) {
   const [communityData, setCommunityData] = useState<CommunityRow[]>([]);
   const [loading, setLoading] = useState(false);
+  // Free plan: community data is for paying accounts. Holds the server's
+  // own words when it refuses, shown where the rows would be.
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [groupDataMap, setGroupDataMap] = useState<
     Record<string, CommunityRow[]>
@@ -86,8 +89,18 @@ export default function CommunityLinkPageCopy({
       );
 
       setCommunityData(res.data || []);
+      setLockedNotice(null);
     } catch (err) {
-      console.error(err);
+      const upgrade = upgradeRefusal(err);
+      if (upgrade) {
+        setCommunityData([]);
+        setLockedNotice(
+          upgrade.message ??
+            "Community data is available on a paid plan. Please subscribe to unlock it.",
+        );
+      } else {
+        console.error(err);
+      }
     } finally {
       setLoading(false);
     }
@@ -419,6 +432,22 @@ export default function CommunityLinkPageCopy({
                     </svg>
                     Loading…
                   </div>
+                </td>
+              </tr>
+            ) : lockedNotice ? (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="text-center py-10 border text-slate-500 text-sm"
+                >
+                  <p>{lockedNotice}</p>
+                  <button
+                    type="button"
+                    onClick={() => openUpgrade({ reason: "COMMUNITY_DATA" })}
+                    className="mt-3 inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-700"
+                  >
+                    See plans
+                  </button>
                 </td>
               </tr>
             ) : sortedData.length === 0 ? (

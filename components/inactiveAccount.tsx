@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import axios from "axios";
 
@@ -15,6 +15,7 @@ import {
   Lock,
   Tag,
   Check,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -23,10 +24,13 @@ import { toast } from "sonner";
 import api, {
   ACCOUNT_DELETED_EVENT,
   ACCOUNT_RECHECK_EVENT,
+  UPGRADE_EVENT,
   isAccountDeleted,
   signOutToSignIn,
+  type FreeTier,
+  type UpgradeDetail,
 } from "@/lib/api";
-import { getMetaCookies, getGA4ClientId } from "@/lib/gtm";
+import { getMetaCookies, getGA4ClientId, trackEvent } from "@/lib/gtm";
 
 // =========================================
 // PLANS — 3 fixed tiers (single-select)
@@ -103,9 +107,12 @@ type Props = {
 
 export default function InactiveAccount({ onGateChange }: Props) {
   const pathname = usePathname();
+  const router = useRouter();
 
   const [status, setStatus] = useState<string | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
+  const paymentStatusRef = useRef<string | null>(null);
+  paymentStatusRef.current = paymentStatus;
   const [loading, setLoading] = useState(true);
 
   // Single-select now (no more add-ons)
@@ -119,6 +126,30 @@ export default function InactiveAccount({ onGateChange }: Props) {
   const [checkingCode, setCheckingCode] = useState(false);
 
   const [showPlans, setShowPlans] = useState(false);
+
+  // Free tier: an active account without a plan uses the app (reports with
+  // the first rows shown, BIN search, a few leads and drug lookups). It is
+  // not stopped by this popup any more. The plans screen opens only when
+  // the user asks for it or runs into a limit (UPGRADE_EVENT, lib/api.ts),
+  // and it can be closed again.
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const upgradeOpenRef = useRef(false);
+  // Why the plans screen opened ("You have used your 2 free drug lookups…").
+  const [upgradeNote, setUpgradeNote] = useState<string | null>(null);
+  // The free-tier facts sent with the subscription; null from an older server.
+  const [freeTier, setFreeTier] = useState<FreeTier | null>(null);
+
+  // Stripe sends a customer who has just paid back to …/Mainpage?payment=success.
+  // The payment reaches the server a few seconds later, so the status is
+  // checked quickly for a while (see isWaiting below). Read during the first
+  // render: Mainpage removes the query in its own effect.
+  const returnedFromCheckoutAt = useRef<number | null>(null);
+  if (returnedFromCheckoutAt.current === null && typeof window !== "undefined") {
+    returnedFromCheckoutAt.current =
+      new URLSearchParams(window.location.search).get("payment") === "success"
+        ? Date.now()
+        : 0;
+  }
 
   const prevStatusRef = useRef<string | null>(null);
   const prevPaymentRef = useRef<string | null>(null);
@@ -178,6 +209,7 @@ export default function InactiveAccount({ onGateChange }: Props) {
         const newStatus = currentUser?.status || null;
 
         const subscription = subRes.data.subscription;
+        setFreeTier(subRes.data.free_tier ?? null);
 
         // Access is driven by the ACTUAL access flags only.
         // IMPORTANT: admin_override is intentionally NOT treated as access on
@@ -243,21 +275,36 @@ export default function InactiveAccount({ onGateChange }: Props) {
     };
 
     // How often the status is checked, while the tab is visible:
-    //   paywall showing → every 5 seconds. Someone who has just paid (or
-    //                     was just activated by the admin) is waiting to be
-    //                     let in, and the payment reaches us a few seconds
-    //                     after Stripe sends them back.
-    //   app open        → every 60 seconds.
+    //   waiting  → every 5 seconds. Someone who has just paid (or was just
+    //              activated by the admin) is waiting to be let in, and the
+    //              payment reaches us a few seconds after Stripe sends them
+    //              back.
+    //   app open → every 60 seconds.
     // A hidden tab does not check at all; it checks once when it is shown
     // again.
+    // "Waiting" is: a popup that stops the app (inactive account, failed
+    // payment), the plans screen being open, or the two minutes after
+    // coming back from the Stripe payment page. A free account that is
+    // simply using the app is not waiting for anything.
     const WAITING_MS = 5000;
     const OPEN_MS = 60000;
+    const AFTER_CHECKOUT_MS = 120000;
 
-    const isWaiting = () =>
-      !(
+    const isWaiting = () => {
+      if (
         prevStatusRef.current === "active" &&
         prevPaymentRef.current === "active"
-      );
+      )
+        return false;
+      const freeAccount =
+        prevStatusRef.current === "active" &&
+        (prevPaymentRef.current === "no_subscription" ||
+          prevPaymentRef.current === "canceled");
+      if (!freeAccount) return true;
+      if (upgradeOpenRef.current) return true;
+      const returned = returnedFromCheckoutAt.current || 0;
+      return returned > 0 && Date.now() - returned < AFTER_CHECKOUT_MS;
+    };
 
     const scheduleNext = () => {
       cancelNext();
@@ -306,11 +353,54 @@ export default function InactiveAccount({ onGateChange }: Props) {
     };
   }, []);
 
+  // Opens the plans screen for a free account.
+  const openPlans = (detail?: UpgradeDetail) => {
+    upgradeOpenRef.current = true;
+    setUpgradeNote(detail?.message ?? null);
+    setShowPlans(true);
+    setUpgradeOpen(true);
+  };
+
+  // Closes it again. A plan picked on the pricing page is forgotten here, so
+  // the screen does not come back on the next page.
+  const closePlans = () => {
+    upgradeOpenRef.current = false;
+    setUpgradeOpen(false);
+    setShowPlans(false);
+    setUpgradeNote(null);
+    try {
+      localStorage.removeItem("selectedPlan");
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // A locked item was clicked, or the server said a free limit is used up.
+  useEffect(() => {
+    const onUpgrade = (e: Event) => {
+      const detail = (e as CustomEvent<UpgradeDetail>).detail || {};
+      trackEvent({
+        event: "upgrade_prompt",
+        upgrade_reason: detail.reason || "unknown",
+      });
+      // An account that already has a plan (Base or Professional reaching a
+      // Full Access feature) changes its plan in Settings. The plans screen
+      // here is for accounts without a subscription: checkout would refuse.
+      if (paymentStatusRef.current === "active") {
+        if (!detail.auto) router.push("/settings");
+        return;
+      }
+      openPlans(detail);
+    };
+    window.addEventListener(UPGRADE_EVENT, onUpgrade);
+    return () => window.removeEventListener(UPGRADE_EVENT, onUpgrade);
+  }, []);
+
   // A plan picked on the pricing page before sign-up (…/auth?mode=signup&plan=…)
-  // is kept in localStorage by the sign-up page. When the paywall asks for a
-  // plan, open the plan screen with that plan already selected. The customer
-  // can still change it and enter a trial code. The note is cleared when
-  // checkout starts.
+  // is kept in localStorage by the sign-up page. Open the plan screen with
+  // that plan already selected. The customer can still change it, enter a
+  // code, or close the screen and use the free plan. The note is cleared
+  // when checkout starts or the screen is closed.
   useEffect(() => {
     if (status !== "active") return;
     if (paymentStatus !== "no_subscription" && paymentStatus !== "canceled")
@@ -323,7 +413,7 @@ export default function InactiveAccount({ onGateChange }: Props) {
     }
     if (picked && plans.some((plan) => plan.id === picked)) {
       setSelectedPlan(picked);
-      setShowPlans(true);
+      openPlans();
     }
   }, [status, paymentStatus]);
 
@@ -618,6 +708,17 @@ export default function InactiveAccount({ onGateChange }: Props) {
       return null;
     }
 
+    // Free tier: an active account with no subscription (never subscribed,
+    // or the subscription ended) uses the app. Nothing is shown until the
+    // plans screen is asked for.
+    const freeAccount =
+      profileVerified &&
+      (paymentStatus === "no_subscription" || paymentStatus === "canceled");
+
+    if (freeAccount && !upgradeOpen) {
+      return null;
+    }
+
     // =========================================
     // MESSAGE
     // =========================================
@@ -653,7 +754,7 @@ export default function InactiveAccount({ onGateChange }: Props) {
     // FIRST POPUP
     // =========================================
 
-    if (!showPlans) {
+    if (!showPlans && !freeAccount) {
       return (
         <div className="fixed inset-0 z-[13000] bg-black/55 backdrop-blur-sm flex items-center justify-center px-4">
           <div className="w-full max-w-md border border-zinc-200 bg-white rounded-lg shadow-2xl p-7">
@@ -726,6 +827,17 @@ export default function InactiveAccount({ onGateChange }: Props) {
     // PLAN SELECTION SCREEN
     // =========================================
 
+    // The trial line of a plan card. The server says whether checkout will
+    // start with the automatic free trial: every pharmacy gets it once, with
+    // no code. One that has had its trial sees no trial line. An older
+    // server says nothing, and the card keeps its own text.
+    const trialLine = (plan: { trial?: string }): string | null => {
+      if (!freeTier) return plan.trial ?? null;
+      if (!freeTier.trial_available || freeTier.limits.trial_days <= 0)
+        return null;
+      return `${freeTier.limits.trial_days}-day free trial included`;
+    };
+
     const accentColor = "hsl(210 15% 60%)";
     const accentLight = "hsl(210 15% 80%)";
     const textLight = "hsl(0 0% 95%)";
@@ -741,6 +853,17 @@ export default function InactiveAccount({ onGateChange }: Props) {
         }}
       >
         <div className="relative min-h-screen py-10 px-4">
+          {/* A free account can close this screen and keep using the app. */}
+          {freeAccount && (
+            <button
+              type="button"
+              onClick={closePlans}
+              aria-label="Close"
+              className="absolute right-5 top-5 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-zinc-700 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-500 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
           <div className="max-w-7xl mx-auto">
             {/* HEADER */}
             <div className="text-center mb-8">
@@ -764,6 +887,17 @@ export default function InactiveAccount({ onGateChange }: Props) {
               >
                 Unlock premium pharmacy audit workflows and platform access.
               </p>
+
+              {/* Why the screen opened (a free limit was reached). */}
+              {upgradeNote && (
+                <p
+                  className="mt-4 inline-flex max-w-xl items-center gap-2 rounded-full border border-zinc-700 bg-zinc-900 px-4 py-2 text-sm"
+                  style={{ color: textLight }}
+                >
+                  <Lock className="h-4 w-4 shrink-0" />
+                  {upgradeNote}
+                </p>
+              )}
             </div>
 
             {/* THREE PLAN CARDS */}
@@ -820,9 +954,9 @@ export default function InactiveAccount({ onGateChange }: Props) {
                     </div>
 
                     {/* Optional trial badge — only renders if the plan defines it */}
-                    {(plan as any).trial && (
+                    {trialLine(plan) && (
                       <span className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-full border border-sky-500/20 bg-sky-500/10 px-3 py-1 text-[11px] font-semibold text-sky-300">
-                        {(plan as any).trial}
+                        {trialLine(plan)}
                       </span>
                     )}
 
@@ -1020,10 +1154,12 @@ export default function InactiveAccount({ onGateChange }: Props) {
                       color: textLight,
                       background: "transparent",
                     }}
-                    onClick={() => setShowPlans(false)}
+                    onClick={() =>
+                      freeAccount ? closePlans() : setShowPlans(false)
+                    }
                   >
                     <ArrowLeft className="h-4 w-4" />
-                    Back
+                    {freeAccount ? "Continue with the free plan" : "Back"}
                   </Button>
 
                   <Button

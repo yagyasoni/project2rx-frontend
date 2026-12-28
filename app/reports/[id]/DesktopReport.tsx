@@ -4,10 +4,12 @@ import React, { useState, useRef, useEffect, useMemo } from "react";
 import { lockGuardProps } from "@/lib/lockGuard";
 import { createPortal } from "react-dom";
 import {
-  fetchReportRows,
+  fetchReport,
   reportLoadMessage,
   type InventoryRow,
+  type ReportPreview,
 } from "./reportData";
+import { LockedRows, PreviewBanner } from "./ReportPreviewLock";
 import AppSidebar from "@/components/Sidebar";
 import Loader from "@/components/Loader";
 import {
@@ -72,7 +74,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import CommunityLinkPageCopy from "@/components/communityLink";
-import api, { apiErrorMessage } from "@/lib/api";
+import api, { apiErrorMessage, openUpgrade } from "@/lib/api";
 import { authFetch } from "@/lib/authFetch";
 import { toast } from "sonner";
 
@@ -549,6 +551,10 @@ export default function DesktopReport() {
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [loadingDone, setLoadingDone] = useState(false);
   const [inventoryData, setInventoryData] = useState<InventoryRow[]>([]);
+  // Free plan: `inventoryData` holds the visible rows only (the server sends
+  // no figures for the others). This holds the locked rows by name and NDC,
+  // and the totals of the whole report. Null on a paid plan.
+  const [preview, setPreview] = useState<ReportPreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [openExportModal, setOpenExportModal] = useState(false);
   // Bumped by the header refresh button to re-run the data-load effects
@@ -1001,9 +1007,10 @@ export default function DesktopReport() {
 
         // Fetch + derived math live in reportData.ts so the mobile view cannot
         // drift from these numbers.
-        const norm = await fetchReportRows(auditId);
+        const report = await fetchReport(auditId);
 
-        setInventoryData(norm);
+        setInventoryData(report.rows);
+        setPreview(report.preview);
         const ar = await authFetch(
           `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/audits/${auditId}`,
         );
@@ -1011,6 +1018,7 @@ export default function DesktopReport() {
       } catch (e) {
         console.error(e);
         setInventoryData([]);
+        setPreview(null);
         const why = reportLoadMessage(e);
         if (why) toast.error(why);
       } finally {
@@ -1248,11 +1256,20 @@ export default function DesktopReport() {
       aberrantClaims = 0,
       totalAmount = 0,
       aberrantAmount = 0;
-    for (const r of inventoryData) {
-      totalClaims += r.caremarkClaimsCount;
-      totalAmount += r.caremarkAmountTotal;
-      aberrantClaims += r.aberrantCaremarkClaims;
-      aberrantAmount += r.aberrantCaremarkAmount;
+    if (preview) {
+      // Free plan: the rows in the page are only the first of the report,
+      // so the header uses the whole-report totals the server sent.
+      totalClaims = preview.totals.caremarkClaims;
+      totalAmount = preview.totals.caremarkAmount;
+      aberrantClaims = preview.totals.aberrantClaims;
+      aberrantAmount = preview.totals.aberrantAmount;
+    } else {
+      for (const r of inventoryData) {
+        totalClaims += r.caremarkClaimsCount;
+        totalAmount += r.caremarkAmountTotal;
+        aberrantClaims += r.aberrantCaremarkClaims;
+        aberrantAmount += r.aberrantCaremarkAmount;
+      }
     }
     const claimsPct = totalClaims ? (aberrantClaims / totalClaims) * 100 : 0;
     const amountPct = totalAmount ? (aberrantAmount / totalAmount) * 100 : 0;
@@ -1264,7 +1281,7 @@ export default function DesktopReport() {
       claimsPct,
       amountPct,
     };
-  }, [inventoryData]);
+  }, [inventoryData, preview]);
 
   // ── Month options between inventory start/end dates ──────────────────────
   const monthOptions = useMemo(() => {
@@ -1866,7 +1883,22 @@ export default function DesktopReport() {
     }
   };
 
+  // Free plan: exporting the report and the month-by-month aberrant
+  // breakdown are for paying accounts (the server refuses the breakdown).
+  const lockedForPreview = (reason: string, message: string): boolean => {
+    if (!preview) return false;
+    openUpgrade({ reason, message });
+    return true;
+  };
+
   const handleExport = () => {
+    if (
+      lockedForPreview(
+        "REPORT_EXPORT",
+        "Exporting the report is available on a paid plan.",
+      )
+    )
+      return;
     const rows = exportScope === "visible" ? paginatedData : filteredData;
     if (!rows.length) return;
     const h = Object.keys(rows[0]);
@@ -2135,6 +2167,15 @@ export default function DesktopReport() {
                             key={m.value}
                             className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 ${selectedMonth === m.value ? "font-bold text-emerald-700" : "text-slate-700"}`}
                             onClick={() => {
+                              if (
+                                lockedForPreview(
+                                  "REPORT_ABERRANT_MONTH",
+                                  "The month-by-month aberrant breakdown is available on a paid plan.",
+                                )
+                              ) {
+                                setOpenMonthDropdown(false);
+                                return;
+                              }
                               setSelectedMonth(m.value);
                               setOpenMonthDropdown(false);
                               setMonthModalLabel(m.label);
@@ -2290,6 +2331,13 @@ export default function DesktopReport() {
                     size="sm"
                     className="gap-1.5"
                     onClick={() => {
+                      if (
+                        lockedForPreview(
+                          "REPORT_EXPORT",
+                          "Exporting the report is available on a paid plan.",
+                        )
+                      )
+                        return;
                       setSidebarCollapsed(true);
                       setOpenExportModal(true);
                     }}
@@ -2982,6 +3030,7 @@ export default function DesktopReport() {
             `}</style>
 
             <div className="flex-1 overflow-hidden flex flex-col">
+              {!loading && preview && <PreviewBanner preview={preview} />}
               <div ref={bodyScrollRef} className="flex-1 overflow-auto isc">
                 <table
                   style={{
@@ -3787,6 +3836,14 @@ export default function DesktopReport() {
                     })}
                   </tbody>
                 </table>
+
+                {/* Free plan: the locked drugs, after the last visible row.
+                    It stays in view when the table is scrolled sideways. */}
+                {!loading && preview && currentPage === totalPages && (
+                  <div className="sticky left-0 w-full">
+                    <LockedRows preview={preview} />
+                  </div>
+                )}
               </div>
 
               {/* Pagination */}
