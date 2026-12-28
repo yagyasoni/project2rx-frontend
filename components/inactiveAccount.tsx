@@ -13,7 +13,6 @@ import {
   ArrowLeft,
   CreditCard,
   Lock,
-  Tag,
   Check,
   X,
 } from "lucide-react";
@@ -122,7 +121,12 @@ export default function InactiveAccount({ onGateChange }: Props) {
   const [codeStatus, setCodeStatus] = useState<{
     valid: boolean;
     message: string;
+    /** "referral" or "trial", as the server named an accepted code. */
+    type?: string;
   } | null>(null);
+  // The code box is closed while the automatic free trial is what checkout
+  // will apply; "Use a referral code instead" opens it.
+  const [codeOpen, setCodeOpen] = useState(false);
   const [checkingCode, setCheckingCode] = useState(false);
 
   const [showPlans, setShowPlans] = useState(false);
@@ -498,7 +502,9 @@ export default function InactiveAccount({ onGateChange }: Props) {
       const result: { valid: boolean; message: string } = res.data.valid
         ? { valid: true, message: res.data.message }
         : { valid: false, message: res.data.reason };
-      setCodeStatus(result);
+      setCodeStatus(
+        result.valid ? { ...result, type: res.data.type } : result,
+      );
       if (!opts?.quiet) {
         if (result.valid) toast.success(result.message);
         else toast.error(result.message);
@@ -832,10 +838,29 @@ export default function InactiveAccount({ onGateChange }: Props) {
     // no code. One that has had its trial sees no trial line. An older
     // server says nothing, and the card keeps its own text.
     const trialLine = (plan: { trial?: string }): string | null => {
+      // An accepted referral code takes the trial's place at checkout.
+      if (codeStatus?.valid && codeStatus.type === "referral")
+        return "First month free";
       if (!freeTier) return plan.trial ?? null;
       if (!freeTier.trial_available || freeTier.limits.trial_days <= 0)
         return null;
       return `${freeTier.limits.trial_days}-day free trial included`;
+    };
+
+    // The checkout block under the plan cards.
+    const trialDays = freeTier?.limits.trial_days ?? 0;
+    // Checkout will start with the automatic trial (no code needed).
+    const trialOffered = !!freeTier?.trial_available && trialDays > 0;
+    // A code the server accepted takes the trial's place.
+    const codeApplied = !!codeStatus?.valid && !!couponCode.trim();
+    // The box is open when asked for, when there is no trial to show, and
+    // while a code is in it (typed, from a referral link, or refused).
+    const showCodeBox =
+      codeOpen || !trialOffered || !!couponCode.trim() || !!codeStatus;
+    const removeCode = () => {
+      setCouponCode("");
+      setCodeStatus(null);
+      setCodeOpen(false);
     };
 
     const accentColor = "hsl(210 15% 60%)";
@@ -1022,149 +1047,230 @@ export default function InactiveAccount({ onGateChange }: Props) {
               })}
             </div>
 
-            {/* ACTION CARD */}
-            <div className="max-w-md mx-auto mt-10">
-              <div
-                className="border rounded-xl p-5 flex flex-col gap-5"
-                style={{
-                  background: `linear-gradient(180deg, ${color262626}, ${color0D0D0D})`,
-                  borderColor: "hsl(0 0% 18%)",
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ background: "hsl(0 0% 14%)" }}
-                  >
-                    <Lock
-                      className="h-4 w-4"
-                      style={{ color: "hsl(0 0% 72%)" }}
-                    />
-                  </div>
-
-                  <div>
+            {/* CHECKOUT: what will be applied, the code box, the buttons.
+                No card around it: the plan cards above are the cards. */}
+            <div className="max-w-md mx-auto mt-10 flex flex-col gap-5">
+              {/* Applied: a code the server accepted, or the automatic trial */}
+              {codeApplied ? (
+                <div
+                  className="flex items-start gap-3 rounded-xl px-4 py-3.5"
+                  style={{
+                    background: "hsl(142 45% 45% / 0.08)",
+                    border: "1px solid hsl(142 45% 45% / 0.28)",
+                  }}
+                >
+                  <CheckCircle2
+                    className="mt-0.5 h-[18px] w-[18px] flex-shrink-0"
+                    style={{ color: "hsl(142 60% 55%)" }}
+                  />
+                  <div className="min-w-0 flex-1">
                     <p
-                      className="text-[15px] font-semibold leading-none mb-1"
+                      className="text-[14px] font-semibold leading-snug"
                       style={{ color: textLight }}
                     >
-                      Complete checkout
+                      {codeStatus?.type === "referral"
+                        ? "First month free applied"
+                        : codeStatus?.message}
                     </p>
                     <p
-                      className="text-[12px] leading-none"
-                      style={{ color: "hsl(0 0% 52%)" }}
+                      className="mt-1 text-[12.5px] leading-snug"
+                      style={{ color: "hsl(0 0% 62%)" }}
                     >
-                      Review your plan and confirm
+                      {codeStatus?.type === "referral"
+                        ? "Referral code"
+                        : "Code"}{" "}
+                      <span
+                        className="font-mono font-semibold tracking-wide"
+                        style={{ color: "hsl(0 0% 85%)" }}
+                      >
+                        {couponCode.trim()}
+                      </span>
+                      {codeStatus?.type === "referral" && trialOffered
+                        ? ` \u00b7 replaces the ${trialDays}-day free trial`
+                        : ""}
                     </p>
                   </div>
-                </div>
-
-                <div style={{ height: "0.5px", background: "hsl(0 0% 20%)" }} />
-
-                {/* TRIAL / PROMO CODE */}
-                <div className="flex flex-col gap-2">
-                  <label
-                    className="text-[12px] font-medium flex items-center gap-1.5"
+                  <button
+                    type="button"
+                    onClick={removeCode}
+                    className="flex-shrink-0 text-[12.5px] font-medium underline-offset-4 transition-colors hover:underline"
                     style={{ color: "hsl(0 0% 72%)" }}
                   >
-                    <Tag className="h-3.5 w-3.5" />
-                    Have a code?
-                  </label>
-
-                  <div className="flex gap-2">
-                    <input
-                      value={couponCode}
-                      onChange={(e) => {
-                        setCouponCode(e.target.value.toUpperCase());
-                        setCodeStatus(null);
-                      }}
-                      placeholder="Enter code"
-                      className="flex-1 h-10 rounded-lg px-3 text-sm outline-none"
-                      style={{
-                        background: "hsl(0 0% 12%)",
-                        border: "1px solid hsl(0 0% 24%)",
-                        color: textLight,
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      onClick={() => applyCode()}
-                      disabled={checkingCode || !couponCode.trim()}
-                      className="h-10 rounded-lg text-sm font-semibold px-4"
-                      style={{
-                        background: "hsl(0 0% 18%)",
-                        border: "1px solid hsl(0 0% 28%)",
-                        color: textLight,
-                      }}
-                    >
-                      {checkingCode ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        "Apply"
-                      )}
-                    </Button>
-                  </div>
-
-                  {codeStatus && (
-                    <p
-                      className="text-[12px] flex items-center gap-1.5"
-                      style={{
-                        color: codeStatus.valid
-                          ? "hsl(142 60% 55%)"
-                          : "hsl(0 70% 60%)",
-                      }}
-                    >
-                      {codeStatus.valid && (
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      )}
-                      {codeStatus.message}
-                    </p>
-                  )}
+                    Remove
+                  </button>
                 </div>
-
-                <div style={{ height: "0.5px", background: "hsl(0 0% 20%)" }} />
-
-                <div className="flex flex-col gap-2">
-                  {/* "canceled" is here too: "Renew Subscription" opens this
-                      screen, and without it the customer had no button to
-                      pay with. A failed payment (past_due) never comes here;
-                      it goes to the billing page. */}
-                  {(paymentStatus === "no_subscription" ||
-                    paymentStatus === "inactive" ||
-                    paymentStatus === "canceled") &&
-                    status === "active" && (
-                      <Button
-                        onClick={handleCheckout}
-                        disabled={!selectedPlan}
-                        className="h-10 rounded-lg text-sm font-semibold flex items-center gap-2"
-                        style={{
-                          background: `linear-gradient(135deg, ${textLight}, ${accentLight})`,
-                          color: textDark,
-                        }}
-                      >
-                        <CreditCard className="h-4 w-4" />
-                        Continue payment
-                      </Button>
-                    )}
-
-                  <Button
-                    variant="outline"
-                    className="h-10 rounded-lg text-sm flex items-center gap-2"
+              ) : (
+                trialOffered && (
+                  <div
+                    className="flex items-start gap-3 rounded-xl px-4 py-3.5"
                     style={{
-                      borderColor: "hsl(0 0% 26%)",
-                      color: textLight,
-                      background: "transparent",
+                      background: "hsl(142 45% 45% / 0.08)",
+                      border: "1px solid hsl(142 45% 45% / 0.28)",
                     }}
+                  >
+                    <CheckCircle2
+                      className="mt-0.5 h-[18px] w-[18px] flex-shrink-0"
+                      style={{ color: "hsl(142 60% 55%)" }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-[14px] font-semibold leading-snug"
+                        style={{ color: textLight }}
+                      >
+                        {trialDays}-day free trial applied
+                      </p>
+                      <p
+                        className="mt-1 text-[12.5px] leading-snug"
+                        style={{ color: "hsl(0 0% 62%)" }}
+                      >
+                        $0 due today. No code needed.
+                      </p>
+                    </div>
+                  </div>
+                )
+              )}
+
+              {/* CODE BOX: a referral code, or a trial code */}
+              {!codeApplied &&
+                (showCodeBox ? (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="checkout-code"
+                        className="text-[12.5px] font-medium"
+                        style={{ color: "hsl(0 0% 72%)" }}
+                      >
+                        {trialOffered ? "Referral code" : "Have a code?"}
+                      </label>
+                      {trialOffered && (
+                        <button
+                          type="button"
+                          onClick={removeCode}
+                          className="text-[12.5px] font-medium underline-offset-4 transition-colors hover:underline"
+                          style={{ color: "hsl(0 0% 62%)" }}
+                        >
+                          Keep the free trial
+                        </button>
+                      )}
+                    </div>
+
+                    <div
+                      className="flex h-11 items-center rounded-lg pl-3.5 pr-1.5 transition-colors focus-within:border-zinc-400"
+                      style={{
+                        background: "hsl(0 0% 9%)",
+                        border: `1px solid ${
+                          codeStatus && !codeStatus.valid
+                            ? "hsl(0 60% 50%)"
+                            : "hsl(0 0% 24%)"
+                        }`,
+                      }}
+                    >
+                      <input
+                        id="checkout-code"
+                        autoFocus={codeOpen}
+                        value={couponCode}
+                        onChange={(e) => {
+                          setCouponCode(e.target.value.toUpperCase());
+                          setCodeStatus(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && couponCode.trim())
+                            applyCode();
+                        }}
+                        placeholder="Enter code"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="min-w-0 flex-1 bg-transparent font-mono text-sm tracking-wide outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-zinc-500"
+                        style={{ color: textLight }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => applyCode()}
+                        disabled={checkingCode || !couponCode.trim()}
+                        className="flex h-8 min-w-[64px] items-center justify-center rounded-md px-3 text-[13px] font-semibold transition-opacity disabled:opacity-40"
+                        style={{ background: textLight, color: textDark }}
+                      >
+                        {checkingCode ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          "Apply"
+                        )}
+                      </button>
+                    </div>
+
+                    {codeStatus && !codeStatus.valid ? (
+                      <p
+                        className="text-[12.5px] leading-snug"
+                        style={{ color: "hsl(0 70% 62%)" }}
+                      >
+                        {codeStatus.message}
+                      </p>
+                    ) : (
+                      trialOffered && (
+                        <p
+                          className="text-[12.5px] leading-snug"
+                          style={{ color: "hsl(0 0% 52%)" }}
+                        >
+                          A referral code gives your first month free in
+                          place of the {trialDays}-day trial.
+                        </p>
+                      )
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setCodeOpen(true)}
+                    className="-mt-2 self-start text-[13px] font-medium underline-offset-4 transition-colors hover:underline"
+                    style={{ color: "hsl(0 0% 72%)" }}
+                  >
+                    Have a referral code? Use it instead
+                  </button>
+                ))}
+
+              <div className="flex flex-col gap-3">
+                {/* "canceled" is here too: "Renew Subscription" opens this
+                    screen, and without it the customer had no button to
+                    pay with. A failed payment (past_due) never comes here;
+                    it goes to the billing page. */}
+                {(paymentStatus === "no_subscription" ||
+                  paymentStatus === "inactive" ||
+                  paymentStatus === "canceled") &&
+                  status === "active" && (
+                    <Button
+                      onClick={handleCheckout}
+                      disabled={!selectedPlan}
+                      className="h-11 rounded-lg text-sm font-semibold flex items-center gap-2"
+                      style={{
+                        background: `linear-gradient(135deg, ${textLight}, ${accentLight})`,
+                        color: textDark,
+                      }}
+                    >
+                      <CreditCard className="h-4 w-4" />
+                      {selectedPlan ? "Continue to payment" : "Choose a plan to continue"}
+                    </Button>
+                  )}
+
+                <div className="flex flex-col items-center justify-center gap-3 pt-1 sm:flex-row sm:gap-5">
+                  <button
+                    type="button"
+                    className="flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium underline-offset-4 transition-colors hover:underline"
+                    style={{ color: "hsl(0 0% 72%)" }}
                     onClick={() =>
                       freeAccount ? closePlans() : setShowPlans(false)
                     }
                   >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ArrowLeft className="h-3.5 w-3.5" />
                     {freeAccount ? "Continue with the free plan" : "Back"}
-                  </Button>
-
-                  <Button
-                    variant="ghost"
-                    className="h-10 rounded-lg text-sm flex items-center gap-2 hover:text-black/80 text-white"
+                  </button>
+                  <span
+                    className="hidden h-3.5 w-px sm:block"
+                    style={{ background: "hsl(0 0% 24%)" }}
+                  />
+                  <button
+                    type="button"
+                    className="flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium underline-offset-4 transition-colors hover:underline"
+                    style={{ color: "hsl(0 0% 72%)" }}
                     onClick={() => {
                       window.open(
                         "https://mail.google.com/mail/?view=cm&fs=1&to=support@auditprorx.com",
@@ -1172,9 +1278,9 @@ export default function InactiveAccount({ onGateChange }: Props) {
                       );
                     }}
                   >
-                    <Mail className="h-4 w-4" />
+                    <Mail className="h-3.5 w-3.5" />
                     Contact support
-                  </Button>
+                  </button>
                 </div>
               </div>
             </div>
