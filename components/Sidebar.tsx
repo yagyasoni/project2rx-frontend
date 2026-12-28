@@ -52,18 +52,23 @@ function getReadIds(): Set<string> {
   }
 }
 
+// accessKey: the plan flag a page needs, shown locked without it.
+// null = open to every account. Free tier: Start Audit, Reports, Bin Search
+// and Drug Lookup are open to an account without a plan (the pages
+// themselves show what is locked: report rows past the first ones, drug
+// lookups past the free ones). Group Reports and Inventory View stay paid.
 const ALL_NAV_ITEMS = [
   {
     path: "/Mainpage",
     label: "Start Audit",
     icon: FileText,
-    accessKey: "inventory_reports_access",
+    accessKey: null,
   },
   {
     path: "/ReportsPage",
     label: "Reports",
     icon: Layers,
-    accessKey: "inventory_reports_access",
+    accessKey: null,
   },
   {
     path: "/group-reports",
@@ -75,13 +80,13 @@ const ALL_NAV_ITEMS = [
     path: "/bin-search",
     label: "Bin Search",
     icon: Search,
-    accessKey: "inventory_reports_access",
+    accessKey: null,
   },
   {
     path: "/DrugLookup",
     label: "Drug Lookup",
     icon: Pill,
-    accessKey: "drug_lookup_access",
+    accessKey: null,
   },
   {
     path: "/InventoryView",
@@ -190,7 +195,10 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen }: SidebarProps) {
 
         const readIds = getReadIds();
 
-        setUnreadCount(posts.filter((p: any) => !readIds.has(p.id)).length);
+        // Free tier: a locked lead cannot be read, so it is not counted.
+        setUnreadCount(
+          posts.filter((p: any) => !p.locked && !readIds.has(p.id)).length,
+        );
       } catch {
         setUnreadCount(0);
       }
@@ -357,9 +365,12 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen }: SidebarProps) {
     </div>
   );
 
-  const leadsAccess = !!subscription?.leads_access;
-  // Temperature Logs ships with the base plan, so it follows the reports flag.
-  const tempLogsAccess = hasAccess("inventory_reports_access");
+  // Free tier: every account opens Leads (the newest ones are free, the
+  // rest show as locked on the page) and Temperature Logs (free to fill in;
+  // the page keeps the PDF for paying accounts). Neither is shown locked
+  // here any more.
+  const leadsAccess = true;
+  const tempLogsAccess = true;
 
   return (
     <aside

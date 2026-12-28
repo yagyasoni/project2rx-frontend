@@ -73,6 +73,110 @@ const announce = (eventName: string) => {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(eventName));
 };
 
+// ── Free tier ────────────────────────────────────────────────
+// An account without a paid plan uses the app in part (audit-backend
+// src/config/freeTier.js): a set number of reports, the first rows of a
+// report, the newest leads, a few drug lookups. When it asks for more, the
+// server answers 403 with code UPGRADE_REQUIRED, a `reason` and a message
+// written for the user.
+//
+// The plans screen (components/inactiveAccount.tsx) opens on UPGRADE_EVENT.
+// Any page calls openUpgrade() from a locked item. The interceptor below
+// calls it by itself for the two refusals that always follow something the
+// user just did (creating a report, looking a drug up); the other reasons
+// can come from background requests, so the page decides.
+export const UPGRADE_REQUIRED_CODE = "UPGRADE_REQUIRED";
+export const UPGRADE_EVENT = "auditprorx:open-upgrade";
+
+export const UPGRADE_REASON = {
+  REPORT_LIMIT: "FREE_REPORT_LIMIT",
+  REPORT_ROW_LOCKED: "REPORT_ROW_LOCKED",
+  REPORT_FEATURE_LOCKED: "REPORT_FEATURE_LOCKED",
+  LEAD_LOCKED: "LEAD_LOCKED",
+  DRUG_LOOKUPS_USED: "FREE_LOOKUPS_USED",
+} as const;
+
+export type UpgradeDetail = {
+  /** One of UPGRADE_REASON, or a page's own label (used for tracking). */
+  reason?: string;
+  /** Shown at the top of the plans screen. */
+  message?: string;
+  /** True when the server's refusal opened it, not a click. An account that
+   *  already has a plan is then left on its page, which shows the reason. */
+  auto?: boolean;
+};
+
+/** Opens the plans screen. `message` tells the user why it opened. */
+export function openUpgrade(detail: UpgradeDetail = {}) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<UpgradeDetail>(UPGRADE_EVENT, { detail }));
+}
+
+/** The limits of the free tier and what this account has used, as sent with
+ *  GET /pay/subscription/:userId (`free_tier`). Null from an older server. */
+export type FreeTier = {
+  limits: {
+    reports: number;
+    report_rows: number;
+    leads: number;
+    drug_lookups: number;
+    trial_days: number;
+  };
+  usage: { reports_created: number; drug_lookups_used: number };
+  /** Checkout would start with the automatic free trial. */
+  trial_available: boolean;
+};
+
+type RefusalBody = { code?: unknown; reason?: unknown; message?: unknown };
+
+/** The body of a refused request as an object, or null. */
+function refusalBody(error: unknown): RefusalBody | null {
+  if (!axios.isAxiosError(error)) return null;
+  let body: unknown = error.response?.data;
+  if (typeof body === "string") {
+    // authFetch requests arrive as raw text
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return null;
+    }
+  }
+  return body && typeof body === "object" ? (body as RefusalBody) : null;
+}
+
+/** The upgrade refusal of a failed request ({ reason, message }), or null. */
+export function upgradeRefusal(error: unknown): UpgradeDetail | null {
+  const body = refusalBody(error);
+  if (body?.code !== UPGRADE_REQUIRED_CODE) return null;
+  return {
+    reason: typeof body.reason === "string" ? body.reason : undefined,
+    message: typeof body.message === "string" ? body.message : undefined,
+  };
+}
+
+/** The same for an `authFetch` reply, which does not throw on a 403. Reads a
+ *  copy, so the caller can still read the body. */
+export async function replyUpgradeRefusal(
+  res: Response,
+): Promise<UpgradeDetail | null> {
+  if (res.status !== 403) return null;
+  try {
+    const body = JSON.parse(await res.clone().text()) as RefusalBody;
+    if (body?.code !== UPGRADE_REQUIRED_CODE) return null;
+    return {
+      reason: typeof body.reason === "string" ? body.reason : undefined,
+      message: typeof body.message === "string" ? body.message : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const OPENS_PLANS_SCREEN: readonly string[] = [
+  UPGRADE_REASON.REPORT_LIMIT,
+  UPGRADE_REASON.DRUG_LOOKUPS_USED,
+];
+
 // What a signed-in user without the right plan sees wherever a page surfaces
 // the server's refusal (inline notices, toasts, alerts). The gate itself lives
 // on the backend: requireFeature answers 403 with PLAN_REFUSAL_TEXT, and the
@@ -215,6 +319,17 @@ api.interceptors.response.use(
     }
     // The account was marked inactive: let the paywall check the status now.
     if (code === ACCOUNT_INACTIVE_CODE) announce(ACCOUNT_RECHECK_EVENT);
+
+    // Free tier: the account asked for more than the free plan gives. Pages
+    // that show a failure text show the server's own (subscriptionMessage),
+    // and the plans screen opens when the user just ran into a limit.
+    const upgrade = upgradeRefusal(error);
+    if (upgrade) {
+      if (upgrade.message)
+        (error as MarkedError).subscriptionMessage = upgrade.message;
+      if (upgrade.reason && OPENS_PLANS_SCREEN.includes(upgrade.reason))
+        openUpgrade({ ...upgrade, auto: true });
+    }
 
     // Only attempt refresh on 401 and only once
     if (error.response?.status === 401 && !originalRequest._retry) {

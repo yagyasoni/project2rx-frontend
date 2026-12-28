@@ -8,10 +8,12 @@ import AppSidebar from "@/components/Sidebar";
 import Loader from "@/components/Loader";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import {
-  fetchReportRows,
+  fetchReport,
   reportLoadMessage,
   type InventoryRow,
+  type ReportPreview,
 } from "./reportData";
+import { LockedRows, PreviewBanner } from "./ReportPreviewLock";
 import { toast } from "sonner";
 
 /**
@@ -58,6 +60,9 @@ export default function MobileReport() {
   const auditId = params.id as string;
 
   const [rows, setRows] = useState<InventoryRow[]>([]);
+  // Free plan: `rows` are the visible rows only; this holds the rest (names
+  // and NDCs, no figures) and the totals of the whole report.
+  const [preview, setPreview] = useState<ReportPreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [dates, setDates] = useState<any>(null);
 
@@ -76,19 +81,21 @@ export default function MobileReport() {
     (async () => {
       try {
         setLoading(true);
-        const [reportRows, auditRes] = await Promise.all([
-          fetchReportRows(auditId),
+        const [report, auditRes] = await Promise.all([
+          fetchReport(auditId),
           authFetch(
             `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/audits/${auditId}`,
           ).then((r) => r.json()),
         ]);
         if (cancelled) return;
-        setRows(reportRows);
+        setRows(report.rows);
+        setPreview(report.preview);
         setDates(auditRes);
       } catch (e) {
         console.error(e);
         if (!cancelled) {
           setRows([]);
+          setPreview(null);
           const why = reportLoadMessage(e);
           if (why) toast.error(why);
         }
@@ -238,6 +245,8 @@ export default function MobileReport() {
             </div>
           </div>
 
+          {!loading && preview && <PreviewBanner preview={preview} />}
+
           {/* Table */}
           <div className="mrt flex-1 overflow-auto">
             <table
@@ -341,6 +350,14 @@ export default function MobileReport() {
                 )}
               </tbody>
             </table>
+
+            {/* Free plan: the locked drugs, after the last visible row. It
+                stays in view when the table is scrolled sideways. */}
+            {!loading && preview && safePage === totalPages && (
+              <div className="sticky left-0 w-full">
+                <LockedRows preview={preview} />
+              </div>
+            )}
           </div>
 
           {/* Pagination */}

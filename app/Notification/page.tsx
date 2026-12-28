@@ -19,7 +19,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { containsProfanity } from "@/lib/profanityFilter";
-import api from "@/lib/api";
+import api, { openUpgrade, type FreeTier } from "@/lib/api";
 import Sidebar from "@/components/Sidebar";
 import axios from "axios";
 import { useRouter } from "next/navigation";
@@ -48,6 +48,9 @@ type Notification = {
   comments_count?: number;
   chat_enabled?: boolean;
   location?: string;
+  /** Free tier: a lead outside the free ones. The server sends its
+   *  category, location and date only (no title, no text). */
+  locked?: boolean;
 };
 
 type Comment = {
@@ -228,6 +231,7 @@ function mapPostToNotification(post: any, readIds: Set<string>): Notification {
     comments_count: Number(post.responses) || 0,
     chat_enabled: post.chat_enabled !== false,
     location: post.location || "All",
+    locked: post.locked === true,
   };
 }
 
@@ -268,6 +272,10 @@ export default function NotificationPage() {
   );
   const [subscription, setSubscription] = useState<any>(null);
   const [subscriptionLoaded, setSubscriptionLoaded] = useState(false);
+  // Free tier: without Leads in the plan the newest leads are still shown
+  // in full and the rest as locked cards. Null from an older server (the
+  // whole page then stays locked, as before).
+  const [freeTier, setFreeTier] = useState<FreeTier | null>(null);
 
   const router = useRouter();
 
@@ -284,6 +292,7 @@ export default function NotificationPage() {
         const res = await api.get(`/pay/subscription/${userId}`);
 
         setSubscription(res.data.subscription);
+        setFreeTier(res.data.free_tier ?? null);
       } catch (err) {
         console.error(err);
       } finally {
@@ -302,6 +311,7 @@ export default function NotificationPage() {
         const res = await api.get(`/pay/subscription/${userId}`);
 
         setSubscription(res.data.subscription);
+        setFreeTier(res.data.free_tier ?? null);
       } catch {}
     }, 5000);
 
@@ -324,6 +334,8 @@ export default function NotificationPage() {
 
         const enriched = await Promise.all(
           baseNotifs.map(async (n: Notification) => {
+            // A locked lead has nothing to load (the server refuses it).
+            if (n.locked) return n;
             try {
               const eng = await api.get(`/post/engagement/${n.id}`, {
                 headers: { Authorization: `Bearer ${token}` },
@@ -359,7 +371,10 @@ export default function NotificationPage() {
   // Auto-mark as read after 1.5s
   useEffect(() => {
     if (loading) return;
-    const unreadIds = notifications.filter((n) => !n.read_at).map((n) => n.id);
+    // A locked lead was not read: it stays unread until it is unlocked.
+    const unreadIds = notifications
+      .filter((n) => !n.read_at && !n.locked)
+      .map((n) => n.id);
     if (unreadIds.length === 0) return;
     const timer = setTimeout(() => markAsRead(unreadIds), 1500);
     return () => clearTimeout(timer);
@@ -381,7 +396,9 @@ export default function NotificationPage() {
   }, []);
 
   const handleMarkAllRead = () => {
-    const unread = notifications.filter((n) => !n.read_at).map((n) => n.id);
+    const unread = notifications
+      .filter((n) => !n.read_at && !n.locked)
+      .map((n) => n.id);
     if (unread.length) markAsRead(unread);
   };
 
@@ -614,7 +631,10 @@ export default function NotificationPage() {
   const visible = filterByLocation(notifications, locationFilter);
   const pinned = visible.filter((n) => n.pinned);
   const groups = groupByDate(visible.filter((n) => !n.pinned));
-  const unreadCount = notifications.filter((n) => !n.read_at).length;
+  const unreadCount = notifications.filter(
+    (n) => !n.read_at && !n.locked,
+  ).length;
+  const lockedCount = notifications.filter((n) => n.locked).length;
 
   // Count per location tab for badges
   const tabCounts: Record<LocationFilter, number> = {
@@ -633,7 +653,7 @@ export default function NotificationPage() {
       />
 
       <main className="flex-1 overflow-y-auto bg-gray-50/40">
-        {subscriptionLoaded && !subscription?.leads_access && (
+        {subscriptionLoaded && !subscription?.leads_access && !freeTier && (
           <div className="absolute inset-0 z-[129] backdrop-blur-[5px] bg-white/55 flex items-center justify-center">
             <div className="relative overflow-hidden rounded-2xl border border-rose-200 bg-white/95 shadow-2xl px-8 py-7 min-w-[340px]">
               <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full bg-rose-200/30 blur-3xl" />
@@ -736,6 +756,36 @@ export default function NotificationPage() {
             <EmptyState locationFilter={locationFilter} />
           ) : (
             <div className="space-y-8">
+              {/* Free tier: how many leads are locked, and the way to unlock. */}
+              {lockedCount > 0 && (
+                <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-900">
+                      <Lock className="h-4 w-4 text-white" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-900">
+                        {lockedCount} more {lockedCount === 1 ? "lead is" : "leads are"} locked
+                      </p>
+                      <p className="text-[13px] text-gray-500">
+                        Your plan shows the newest{" "}
+                        {notifications.length - lockedCount === 1
+                          ? "lead"
+                          : `${notifications.length - lockedCount} leads`}
+                        . Upgrade to read them all.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openUpgrade({ reason: "LEADS_BANNER" })}
+                    className="shrink-0 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-gray-800"
+                  >
+                    See plans
+                  </button>
+                </div>
+              )}
+
               {pinned.length > 0 && (
                 <section>
                   <div className="flex items-center gap-1.5 mb-3 px-1">
@@ -955,7 +1005,7 @@ function NotificationCard({
   setRespond,
 }: CardProps) {
   const meta = CATEGORY_META[n.category];
-  const isUnread = !n.read_at;
+  const isUnread = !n.read_at && !n.locked;
   const userResponseMeta = RESPONSE_OPTIONS.find(
     (r) => r.value === n.user_response,
   );
@@ -1030,6 +1080,34 @@ function NotificationCard({
           </div>
         </div>
 
+        {/* Free tier: a locked lead. Nothing of the lead is in the page; the
+            grey bars only stand in for its text. */}
+        {n.locked && (
+          <div className="mt-3 pl-12">
+            <div aria-hidden className="space-y-2 select-none">
+              <div className="h-3.5 w-2/3 rounded bg-gray-200" />
+              <div className="h-3 w-full rounded bg-gray-100" />
+              <div className="h-3 w-5/6 rounded bg-gray-100" />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                openUpgrade({
+                  reason: "LEAD_LOCKED",
+                  message:
+                    "This lead is locked on your plan. Upgrade to read every lead.",
+                })
+              }
+              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-[13px] font-semibold text-gray-900 transition-colors hover:border-gray-300 hover:bg-gray-50"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Upgrade to read this lead
+            </button>
+          </div>
+        )}
+
+        {!n.locked && (
+        <>
         <div className="mt-3 pl-12">
           {n.title && (
             <h4 className="text-[15px] font-semibold text-gray-900 mb-1 leading-snug">
@@ -1172,6 +1250,8 @@ function NotificationCard({
             </div>
           </div>
         </div>
+        </>
+        )}
       </div>
     </article>
   );

@@ -18,7 +18,7 @@ import {
   Lock,
 } from "lucide-react";
 import axios from "axios";
-import api from "@/lib/api";
+import api, { openUpgrade, type FreeTier } from "@/lib/api";
 import { authFetch } from "@/lib/authFetch";
 import { trackEvent } from "@/lib/gtm";
 
@@ -93,6 +93,9 @@ export default function DrugLookupLandingPage() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [subscription, setSubscription] = useState<any>(null);
   const [subscriptionLoaded, setSubscriptionLoaded] = useState(false);
+  // Free tier: an account without Drug Lookup in its plan may look up a few
+  // different drugs. Null from an older server (the page then stays locked).
+  const [freeTier, setFreeTier] = useState<FreeTier | null>(null);
 
   useEffect(() => {
     const fetchSubscription = async () => {
@@ -107,6 +110,7 @@ export default function DrugLookupLandingPage() {
         const res = await api.get(`/pay/subscription/${userId}`);
 
         setSubscription(res.data.subscription);
+        setFreeTier(res.data.free_tier ?? null);
       } catch (err) {
         console.error(err);
       } finally {
@@ -125,6 +129,7 @@ export default function DrugLookupLandingPage() {
         const res = await api.get(`/pay/subscription/${userId}`);
 
         setSubscription(res.data.subscription);
+        setFreeTier(res.data.free_tier ?? null);
       } catch {}
     }, 5000);
 
@@ -261,7 +266,17 @@ export default function DrugLookupLandingPage() {
     localStorage.removeItem("drugLookup_recentSearches");
   };
 
-  const locked = subscriptionLoaded && !subscription?.drug_lookup_access;
+  // Without Drug Lookup in the plan the page is a free preview: searching
+  // works, and the server counts the different drugs looked up. The lock
+  // card is only for an older server that sends no free-tier facts.
+  const noPlan = subscriptionLoaded && !subscription?.drug_lookup_access;
+  const preview = noPlan && freeTier !== null;
+  const locked = noPlan && freeTier === null;
+  const freeLookups = freeTier?.limits.drug_lookups ?? 0;
+  const freeLookupsLeft = Math.max(
+    0,
+    freeLookups - (freeTier?.usage.drug_lookups_used ?? 0),
+  );
 
   return (
     <ProtectedRoute role="user">
@@ -290,7 +305,7 @@ export default function DrugLookupLandingPage() {
                   "linear-gradient(135deg, #0f766e 0%, #134e4a 45%, #0f172a 100%)",
               }}
             >
-              {subscriptionLoaded && !subscription?.drug_lookup_access && (
+              {locked && (
                 <div className="absolute inset-0 z-[129] backdrop-blur-[5px] bg-white/55 flex items-center justify-center">
                   <div className="relative overflow-hidden rounded-2xl border border-rose-200 bg-white/95 shadow-2xl px-8 py-7 min-w-[340px]">
                     <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full bg-rose-200/30 blur-3xl" />
@@ -354,6 +369,23 @@ export default function DrugLookupLandingPage() {
                         <Pill className="w-3 h-3" />
                         Drug Lookup
                       </span>
+                      {/* Free preview: how many lookups are left. */}
+                      {preview && (
+                        <span className="inline-flex items-center gap-2 pl-3 pr-1 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 text-[11px] font-semibold text-white">
+                          {freeLookupsLeft > 0
+                            ? `Free preview · ${freeLookupsLeft} of ${freeLookups} ${freeLookups === 1 ? "lookup" : "lookups"} left`
+                            : `Free preview · ${freeLookups === 1 ? "lookup" : "lookups"} used`}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openUpgrade({ reason: "DRUG_LOOKUP_BAR" })
+                            }
+                            className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-teal-800 transition-colors hover:bg-teal-50"
+                          >
+                            See plans
+                          </button>
+                        </span>
+                      )}
                     </div>
 
                     {/* Headline */}

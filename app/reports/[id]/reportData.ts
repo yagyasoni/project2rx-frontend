@@ -189,8 +189,79 @@ export function normalizeReportRows(json: unknown): InventoryRow[] {
   return norm;
 }
 
-/** Fetches the report for an audit and returns fully normalized rows. */
-export async function fetchReportRows(auditId: string): Promise<InventoryRow[]> {
+// ── Free preview ─────────────────────────────────────────────
+// An account without a paid plan gets the first rows of its report in full
+// (highest billed quantity first). Of every other row the server sends only
+// the drug name and NDC, and it sends the totals of the WHOLE report
+// (audit-backend: previewReport in controllers/audit.controller.js).
+// `rows` of a preview hold the visible rows only, so sorting, filtering,
+// ranking and the drill-downs work on them exactly as on a full report.
+
+/** A row the free plan does not show: its name and NDC, no figures. */
+export interface LockedReportRow {
+  ndc: string;
+  drugName: string;
+}
+
+export interface ReportPreview {
+  visibleRows: number;
+  totalRows: number;
+  lockedRows: number;
+  locked: LockedReportRow[];
+  /** Over the whole report, locked rows included. */
+  totals: {
+    drugs: number;
+    drugsShort: number;
+    unitsShort: number;
+    totalOrdered: number;
+    totalBilled: number;
+    totalAmount: number;
+    caremarkClaims: number;
+    caremarkAmount: number;
+    aberrantClaims: number;
+    aberrantAmount: number;
+  };
+}
+
+export interface LoadedReport {
+  rows: InventoryRow[];
+  /** Null for a paying account: `rows` is then the whole report. */
+  preview: ReportPreview | null;
+}
+
+function normalizeReportPreview(json: unknown): ReportPreview | null {
+  const p = (json as any)?.preview;
+  if (!p || typeof p !== "object") return null;
+  const n = (x: any) => Number(x ?? 0) || 0;
+  const t = p.totals ?? {};
+  return {
+    visibleRows: n(p.visible_rows),
+    totalRows: n(p.total_rows),
+    lockedRows: n(p.locked_rows),
+    locked: (Array.isArray(p.locked) ? p.locked : []).map((r: any) => ({
+      ndc: String(r?.ndc ?? ""),
+      drugName: String(r?.drug_name ?? "")
+        .replace(/\s*\(\d{5}-\d{4}-\d{2}\).*$/, "")
+        .trim(),
+    })),
+    totals: {
+      drugs: n(t.drugs),
+      drugsShort: n(t.drugs_short),
+      unitsShort: n(t.units_short),
+      totalOrdered: n(t.total_ordered),
+      totalBilled: n(t.total_billed),
+      totalAmount: n(t.total_amount),
+      caremarkClaims: n(t.caremark_claims),
+      caremarkAmount: n(t.caremark_amount),
+      aberrantClaims: n(t.aberrant_claims),
+      aberrantAmount: n(t.aberrant_amount),
+    },
+  };
+}
+
+/** Fetches the report for an audit: fully normalized rows, and the preview
+ *  facts when the account is on the free plan. */
+export async function fetchReport(auditId: string): Promise<LoadedReport> {
   const res = await authFetch(
     `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/audits/${auditId}/report`,
   );
@@ -198,7 +269,13 @@ export async function fetchReportRows(auditId: string): Promise<InventoryRow[]> 
   // so the page showed an empty report with no reason. Raise the server's
   // reason; both report pages already show an empty report on a failure.
   if (!res.ok) throw new ReportLoadError(res.status, await replyErrorMessage(res, REPORT_LOAD_FAILED));
-  return normalizeReportRows(await res.json());
+  const json = await res.json();
+  return { rows: normalizeReportRows(json), preview: normalizeReportPreview(json) };
+}
+
+/** The rows alone (see fetchReport). */
+export async function fetchReportRows(auditId: string): Promise<InventoryRow[]> {
+  return (await fetchReport(auditId)).rows;
 }
 
 const REPORT_LOAD_FAILED = "Could not load this report. Please try again.";

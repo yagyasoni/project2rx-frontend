@@ -14,7 +14,7 @@ import {
 
 import axios from "axios";
 
-import api, { apiErrorMessage } from "@/lib/api";
+import api, { apiErrorMessage, openUpgrade } from "@/lib/api";
 
 import { toast } from "sonner";
 
@@ -202,6 +202,12 @@ const UsersPage = () => {
           : null,
       );
     } catch (error) {
+      // Free plan: an account that has never subscribed has no subscription
+      // to load (404). That is not a failure; the card says so itself.
+      if ((error as { response?: { status?: number } })?.response?.status === 404) {
+        setSubscription(null);
+        return;
+      }
       console.error(error);
       toast.error(apiErrorMessage(error, "Failed to load subscription"));
     } finally {
@@ -842,9 +848,20 @@ const UsersPage = () => {
                     )}
                   </div>
                 ) : (
-                  <p className="text-muted-foreground">
-                    No active subscription found.
-                  </p>
+                  // Free plan: no subscription yet. The "Subscribe to Unlock"
+                  // buttons across the app lead here, so this is where the
+                  // plans screen is opened from.
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-muted-foreground">
+                      You are on the free plan. No active subscription found.
+                    </p>
+                    <Button
+                      size="sm"
+                      onClick={() => openUpgrade({ reason: "SETTINGS" })}
+                    >
+                      See plans
+                    </Button>
+                  </div>
                 )}
               </div>
 

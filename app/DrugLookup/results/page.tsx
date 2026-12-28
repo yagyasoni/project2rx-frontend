@@ -2,7 +2,12 @@
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { authFetch } from "@/lib/authFetch";
-import { SUBSCRIPTION_REQUIRED_MESSAGE, replyErrorMessage } from "@/lib/api";
+import {
+  SUBSCRIPTION_REQUIRED_MESSAGE,
+  openUpgrade,
+  replyErrorMessage,
+  replyUpgradeRefusal,
+} from "@/lib/api";
 import { useRouter, useSearchParams } from "next/navigation";
 import AppSidebar from "@/components/Sidebar";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -127,6 +132,10 @@ function DrugLookupResultsInner() {
   const [data, setData] = useState<DrugLookupResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // What the lock card says when the server refuses the lookup.
+  const [lockedNotice, setLockedNotice] = useState<string>(
+    SUBSCRIPTION_REQUIRED_MESSAGE,
+  );
   const [expandedDrug, setExpandedDrug] = useState<string | null>(null);
   const [communityNdc, setCommunityNdc] = useState<string | null>(null);
 
@@ -197,7 +206,14 @@ function DrugLookupResultsInner() {
         const res = await authFetch(
           `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/audits/drug-lookup-global?${p.toString()}`,
         );
-        if (res.status === 403) throw new Error(SUBSCRIPTION_REQUIRED_MESSAGE);
+        if (res.status === 403) {
+          // Free tier: the free lookups are used up. Show the server's own
+          // words on the lock card (the plans screen has opened already,
+          // see lib/api.ts).
+          const upgrade = await replyUpgradeRefusal(res);
+          setLockedNotice(upgrade?.message ?? SUBSCRIPTION_REQUIRED_MESSAGE);
+          throw new Error(SUBSCRIPTION_REQUIRED_MESSAGE);
+        }
         if (!res.ok)
           throw new Error(
             await replyErrorMessage(
@@ -622,7 +638,9 @@ function DrugLookupResultsInner() {
                     ? "Analyzing data across the network..."
                     : data && data.drugs.length > 0
                       ? `Found ${data.drugs.length} variant${data.drugs.length === 1 ? "" : "s"} across the AuditProRx community${hasActiveFilters ? " (filtered)" : ""}`
-                      : "No data found"}
+                      : error === SUBSCRIPTION_REQUIRED_MESSAGE
+                        ? "Locked on your plan"
+                        : "No data found"}
                 </p>
               </div>
 
@@ -647,8 +665,15 @@ function DrugLookupResultsInner() {
                     <Lock className="w-5 h-5 text-slate-400" />
                   </div>
                   <p className="text-sm font-semibold text-slate-600">
-                    {SUBSCRIPTION_REQUIRED_MESSAGE}
+                    {lockedNotice}
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => openUpgrade({ reason: "DRUG_LOOKUP_RESULTS" })}
+                    className="mt-1 inline-flex items-center justify-center rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-teal-700"
+                  >
+                    See plans
+                  </button>
                 </div>
               )}
 
