@@ -1,21 +1,18 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { lockGuardProps } from "@/lib/lockGuard";
 import {
   History,
-  Lock,
   Settings2,
   ShieldAlert,
   Table2,
   Thermometer,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import axios from "axios";
-import api, { subscriptionMessage, apiErrorMessage } from "@/lib/api";
+import api, { subscriptionMessage, apiErrorMessage, openUpgrade } from "@/lib/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -121,7 +118,15 @@ const useIsClient = () =>
 /*  WORKSPACE — the editor (Setup tab) and the saved logs (History tab)       */
 /* ────────────────────────────────────────────────────────────────────────── */
 
-function TemperatureLogWorkspace({ sidebarWidth }: { sidebarWidth: number }) {
+function TemperatureLogWorkspace({
+  sidebarWidth,
+  pdfLocked,
+}: {
+  sidebarWidth: number;
+  /** Free tier: the PDF is for paying accounts; building, filling in,
+   *  saving and previewing a log are free. */
+  pdfLocked: boolean;
+}) {
   // Present only after a refresh of this page; otherwise the initial view.
   const [restored] = useState(readSession);
   const [setup, setSetup] = useState<LogSetup>(() => restored?.setup ?? defaultSetup());
@@ -375,6 +380,14 @@ function TemperatureLogWorkspace({ sidebarWidth }: { sidebarWidth: number }) {
   };
 
   const downloadLogPdf = async (log: SavedLog) => {
+    if (pdfLocked) {
+      openUpgrade({
+        reason: "TEMPERATURE_LOG_PDF",
+        message:
+          "Downloading the PDF is available on a paid plan. Your log is saved and ready.",
+      });
+      return;
+    }
     try {
       await downloadPdf(log.setup, log.rows, log.calibration);
       toast.success("PDF downloaded", { description: logLabel(log) });
@@ -548,13 +561,13 @@ function TemperatureLogWorkspace({ sidebarWidth }: { sidebarWidth: number }) {
 /* ────────────────────────────────────────────────────────────────────────── */
 
 export default function TemperatureLogsPage() {
-  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [activePanel, setActivePanel] = useState<string | null>(null);
   const isClient = useIsClient();
 
-  // Temperature Logs is part of the base plan, so it follows the reports flag,
-  // the same way the sidebar does.
+  // Free tier: building, filling in, saving and previewing a log are free
+  // for every account. Only the PDF download needs a plan (it follows the
+  // reports flag, which every plan has).
   const [subscription, setSubscription] = useState<{
     inventory_reports_access?: boolean;
   } | null>(null);
@@ -576,7 +589,8 @@ export default function TemperatureLogsPage() {
     fetchSubscription();
   }, []);
 
-  const locked = subscriptionLoaded && !subscription?.inventory_reports_access;
+  const pdfLocked =
+    subscriptionLoaded && !subscription?.inventory_reports_access;
   // Matches the Sidebar's w-[17rem] / w-[76px]; dialogs center in what is left.
   const sidebarWidth = sidebarOpen ? 272 : 76;
 
@@ -591,43 +605,9 @@ export default function TemperatureLogsPage() {
         />
 
         <main
-          className={`relative flex-1 [&_button:not(:disabled)]:cursor-pointer ${
-            locked ? "overflow-hidden" : "overflow-auto"
-          }`}
+          className="relative flex-1 overflow-auto [&_button:not(:disabled)]:cursor-pointer"
         >
-          {/* ── Locked: no base plan. The page stays visible underneath,
-              blurred and inert (nothing clickable), with the lock card on top —
-              the same pattern as Drug Lookup and Inventory View. ── */}
-          {locked && (
-            <div className="absolute inset-0 z-[129] flex items-center justify-center bg-white/55 px-8 backdrop-blur-[5px]">
-              <div className="relative min-w-[340px] overflow-hidden rounded-2xl border border-rose-200 bg-white/95 px-8 py-7 shadow-2xl">
-                <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full bg-rose-200/30 blur-3xl" />
-                <div className="relative flex flex-col items-center text-center">
-                  <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-rose-200 bg-rose-100 shadow-sm">
-                    <Lock className="h-8 w-8 text-rose-600" />
-                  </div>
-                  <h3 className="text-[22px] font-extrabold tracking-tight text-slate-900">
-                    Temperature Logs Locked
-                  </h3>
-                  <p className="mt-2 max-w-[280px] text-[14px] leading-6 text-slate-500">
-                    Subscribe to the Base plan or higher to build, save and
-                    export monthly temperature logs.
-                  </p>
-                  <button
-                    onClick={() => router.push("/settings")}
-                    className="mt-5 inline-flex items-center justify-center rounded-xl bg-rose-500 px-5 py-3 text-[14px] font-bold text-white shadow-lg shadow-rose-500/20 transition-colors hover:bg-rose-600"
-                  >
-                    Subscribe to Unlock
-                  </button>
-                  <p className="mt-3 text-[11px] font-semibold uppercase tracking-widest text-rose-600">
-                    Base Plan Feature
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div inert={locked} {...lockGuardProps(locked)}>
+          <div>
             {/* ── Header ── */}
             <div className="bg-white border-b border-slate-200">
               <div className="px-8 py-6 flex items-center gap-4">
@@ -657,7 +637,10 @@ export default function TemperatureLogsPage() {
               </p>
 
               {isClient ? (
-                <TemperatureLogWorkspace sidebarWidth={sidebarWidth} />
+                <TemperatureLogWorkspace
+                  sidebarWidth={sidebarWidth}
+                  pdfLocked={pdfLocked}
+                />
               ) : (
                 <>
                   <Skeleton className="h-11 w-56 rounded-xl" />
